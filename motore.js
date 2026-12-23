@@ -245,7 +245,7 @@ const Motore = (() => {
         s.n++; s.z += g.fs; s.ls += g.ls; s.k += g.k;
         let pre = i ? g.pre : li > 0;
         if (!i && li && seq.length > 1 && /[-‐\u00ad]/.test(seq.at(-1).u) && /\p{Ll}/u.test(g.u) && /\p{L}/u.test(seq.at(-2).u)) { seq.pop(); pre = false; }
-        seq.push({ u: g.u, s, pre });
+        seq.push({ u: g.u, s, pre, li: !i && li > 0 && /[.:;!?\d)]$/.test(p.l[li - 1].t) });
       });
     });
     const S = [...st.values()].sort((a, b) => b.n - a.n);
@@ -255,11 +255,12 @@ const Motore = (() => {
       const k = /[\p{L}\p{N}]/u.test(q.u) || q.u >= '\ue000' && q.u <= '\uf8ff' ? q.s.i : (q.s.i === cur ? cur : /[^\x00-\u024f\u2010-\u2026]/.test(q.u) ? q.s.i : cur && q.pre ? 0 : cur);
       if (k !== cur && cur) { src += `</${cur}>`; }
       if (q.pre) src += ' ';
-      if (k !== cur && k) src += `<${k}>`;
+      if (k !== cur && k) src += (q.li ? '\u0001' : '') + `<${k}>`;
       cur = k; src += q.u;
     }
     if (cur) src += `</${cur}>`;
-    p.stili = S; p.src = src.replace(/<\/(\d+)>( ?)<\1>/g, '$2');
+    p.stili = S; const grezzo = src.replace(/<\/(\d+)>( ?)<\1>/g, '$2'); p.src = grezzo.replace(/\u0001/g, '');
+    p.acapo = (grezzo.match(/\u0001?<\d+>/g) || []).map(x => x[0] === '\u0001');
     p.puro = p.src.replace(/<\/?\d+>/g, '');
     const let_ = p.puro.replace(/[^\p{L}]/gu, '');
     p.maiusc = let_.length > 3 && let_ === let_.toUpperCase();
@@ -269,8 +270,17 @@ const Motore = (() => {
   /* ---------- impaginazione ---------- */
   const COMPOSTI = { à: 'à', è: 'è', é: 'é', ò: 'ò', ó: 'ó', ù: 'ù', À: 'À', È: 'È', É: 'É', Ì: 'Ì', Ò: 'Ò', Ù: 'Ù' };
   const SIMILI = { '’': "'", "'": '’', '“': '"', '”': '"', '–': '-', '—': '–', '‘': '’' };
+  // font che disegna le minuscole come maiuscole: l'italiano va scritto tutto in maiuscolo
+  function capitali(f) {
+    if (!f.incorporato || !f.g.size) return false; if (f.nc === f.g.size) return f.cap; f.nc = f.g.size;
+    mctx.font = `${f.natCss}100px "${f.o.loadedName}"`;
+    const h = t => [...t].filter(c => f.g.get(c)?.ok).map(c => mctx.measureText(f.g.get(c).ch).actualBoundingBoxAscent).filter(x => x > 5);
+    const b = h('acemnorsuvwxz'), a = h('bdfhklBDEFHIKLMNPRT');
+    return f.cap = b.length > 2 && a.length > 1 && mediana(b) > .93 * mediana(a);
+  }
   function nativo(f, ch) {
     const g = f.g.get(ch); if (g?.ok) return { ch: g.ch, w: g.w };
+    if (f.cap) { const q = f.g.get(ch.toLowerCase()); if (q?.ok) return { ch: q.ch, w: q.w }; const b = COMPOSTI[ch] && f.g.get(ch.normalize('NFD')[0].toLowerCase()); if (b?.ok) return { ch: b.ch, w: b.w, acc: /[ÉÓ]/.test(ch) ? 1 : -1 }; }
     if (SIMILI[ch] && f.g.get(SIMILI[ch])?.ok) { const q = f.g.get(SIMILI[ch]); return { ch: q.ch, w: q.w }; }
     if (COMPOSTI[ch]) { const b = f.g.get(ch.normalize('NFD')[0]); if (b?.ok) return { ch: b.ch, w: b.w, acc: /[éóÉ]/.test(ch) ? 1 : -1 }; }
     return null;
@@ -295,11 +305,12 @@ const Motore = (() => {
     return ok;
   }
   function segmenti(p, t) {
+    if (p.acapo.includes(true) && (t.match(/<\d+>/g) || []).length === p.acapo.length) { let i = 0; t = t.replace(/ ?<\d+>/g, m => p.acapo[i++] ? '\n' + m.trim() : m); }
     if (p.maiusc) t = t.toUpperCase();
     const out = []; let cur = 0;
     for (const q of t.split(/(<\/?\d+>)/)) {
       const m = q.match(/^<(\/?)(\d+)>$/);
-      if (m) cur = m[1] ? 0 : p.stili[+m[2]] ? +m[2] : 0; else if (q) out.push({ s: p.stili[cur], t: q });
+      if (m) cur = m[1] ? 0 : p.stili[+m[2]] ? +m[2] : 0; else if (q) out.push({ s: p.stili[cur], t: capitali(p.stili[cur].f) ? q.toUpperCase() : q });
     }
     return out;
   }
@@ -322,7 +333,7 @@ const Motore = (() => {
     for (const q of segmenti(p, t)) {
       const N = ok.get(q.s.f), z = q.s.z / p.fs;
       for (const ch of q.t) {
-        if (/\s/.test(ch)) { w = null; continue; }
+        if (/\s/.test(ch)) { if (ch === '\n' && W.length) W.at(-1).nl = 1; w = null; continue; }
         if (!w) W.push(w = { c: [], w: 0, t: '', sp: (N && q.s.f.g.get(' ')?.w || .25) * z });
         const m = metrica(q.s.f, ch, N), e = (m.w * (q.s.k || 1) + q.s.ls) * z;
         w.c.push({ m, s: q.s, z, e }); w.w += e; w.t += ch;
@@ -342,20 +353,20 @@ const Motore = (() => {
         const x = f.X0 + (prima ? p.rientro : p.sporge), larg = f.X1 - x, riga = []; let u = 0;
         while (coda.length) {
           const w = coda[0], a = (riga.length ? w.sp * fs : 0) + w.w * fs;
-          if (u + a <= larg + .02 * fs) { riga.push(w); u += a; coda.shift(); continue; }
+          if (u + a <= larg + .02 * fs) { riga.push(w); u += a; coda.shift(); if (w.nl) break; continue; }
           if (f.al !== 'center' && larg - u > 2.2 * fs && (P.length > 1 || p.l.length > 2)) {
             let bk = null; const base = u + (riga.length ? w.sp * fs : 0);
             for (const k of sillabe(w.t)) { const ww = w.c.slice(0, k).reduce((q, c) => q + c.e, 0) + w.c[0].e * .6; if (base + ww * fs <= larg) bk = k; }
             if (bk) {
               const d = w.c[bk - 1], m = metrica(d.s.f, '-', !d.m.r), tr = { m, s: d.s, z: d.z, e: m.w * d.z };
               const A = w.c.slice(0, bk).concat(tr), B = w.c.slice(bk), S = v => v.reduce((q, c) => q + c.e, 0);
-              riga.push({ ...w, c: A, w: S(A) }); u = base + S(A) * fs; coda[0] = { ...w, c: B, w: S(B), t: w.t.slice(bk) };
+              riga.push({ ...w, c: A, w: S(A), nl: 0 }); u = base + S(A) * fs; coda[0] = { ...w, c: B, w: S(B), t: w.t.slice(bk) };
             }
           }
           if (!riga.length) { riga.push(w); u = w.w * fs; coda.shift(); max = Math.max(max, u - larg); }
           break;
         }
-        R.push({ riga, x, y, u, larg, fs, fine: !coda.length }); prima = false;
+        R.push({ riga, x, y, u, larg, fs, fine: !coda.length || !!riga.at(-1).nl }); prima = false;
         if (coda.length) y += lead;
       }
     });
@@ -367,7 +378,9 @@ const Motore = (() => {
     for (const f of an.cornici) {
       const P = f.p.filter(p => tm(p) != null || f.p.some(q => tm(q) != null)).map(p => ({ p, W: null }));
       if (!P.length) continue;
-      for (const q of P) { const t = tm(q.p) ?? q.p.src; for (const st of q.p.stili) if (!ok.has(st.f)) ok.set(st.f, st.f.incorporato); q.W = parole(q.p, t, ok); }
+      for (const q of P) { const t = tm(q.p) ?? q.p.src; for (const st of q.p.stili) if (!ok.has(st.f)) ok.set(st.f, st.f.incorporato); 
+        let okp = ok; if (f.singola) for (const st of q.p.stili) if (!ok.get(st.f) && st.f.incorporato) { const c = segmenti(q.p, t).filter(g => g.s === st).map(g => g.t).join('').replace(/[^\p{L}\p{N}]/gu, ''); if (c && [...c].every(x => nativo(st.f, x))) (okp = new Map(okp)).set(st.f, true); }
+        q.W = parole(q.p, t, okp); }
       let s = 1, c;
       for (; ; s -= .02) { c = componi(f, P, s); if (s <= .5 || (c.y <= f.fondo + .5 && c.max <= .5 && !(f.singola && s > .72 && c.R.length > P.length))) break; }
       f.scala = s;

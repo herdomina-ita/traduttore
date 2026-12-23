@@ -1,5 +1,5 @@
 {
-const REV = 3; // numero di revisione mostrato nell'app: aumenta a ogni aggiornamento
+const REV = 4; // numero di revisione mostrato nell'app: aumenta a ogni aggiornamento
 const $ = i => document.getElementById(i);
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 const SITO = window.SITO; // versione su GitHub: Gemini, OCR e file locali
@@ -153,7 +153,7 @@ async function copertina(d, b) {
 }
 // Guarda alcune pagine sparse per raccogliere le lettere dei caratteri del manuale, così l'italiano usa quelli originali
 async function campiona(d) {
-  const N = d.numPages, k = Math.min(10, N), v = [...new Set(Array.from({ length: k }, (_, i) => 1 + Math.round(i * (N - 1) / Math.max(1, k - 1))))];
+  const N = d.numPages, k = Math.min(40, N), v = [...new Set(Array.from({ length: k }, (_, i) => 1 + Math.round(i * (N - 1) / Math.max(1, k - 1))))];
   for (const q of v) { if (pdf !== d) return; await uno(async () => { if (pdf !== d || q === n) return; const pg = await d.getPage(q); await Motore.pagina(pg, .15, tm); if (q !== n) pg.cleanup(); }).catch(() => { }); }
   if (pdf === d && libro && Object.keys(libro.tm).length) mostra();
 }
@@ -285,7 +285,7 @@ async function esporta() {
   const solo = $('quali').value === 'solo', sc = $('dpi').value / 72, { PDFDocument, StandardFonts, pushGraphicsState, popGraphicsState, setTextRenderingMode, TextRenderingMode } = PDFLib;
   const out = await PDFDocument.create(), hv = await out.embedFont(StandardFonts.Helvetica); let src = null; try { src = await PDFDocument.load(bytes); } catch { }
   const ok = new Set(hv.getCharacterSet()), pul = t => [...t].filter(c => ok.has(c.codePointAt(0))).join('');
-  let stop = false, fatte = 0; const L = lavoro = { ctl: { abort() { stop = true; } } }; $('scarica').disabled = $('tradInt').disabled = $('tradPag').disabled = true;
+  let stop = false, fatte = 0; const intere = []; const L = lavoro = { ctl: { abort() { stop = true; } } }; $('scarica').disabled = $('tradInt').disabled = $('tradPag').disabled = true;
   try {
     for (let k = 1; k <= pdf.numPages && !stop; k++) {
       dico(`Preparo il PDF: pagina ${k} di ${pdf.numPages}`, { p: k / pdf.numPages, f: 1 });
@@ -293,7 +293,7 @@ async function esporta() {
         const pg = await pdf.getPage(k), v = pg.getViewport({ scale: 1 }), prova = libro.fatte[k] || Object.keys(libro.tm).length ? await Motore.pagina(pg, .2, tm) : null;
         const tradotta = prova?.par.some(p => tm(p) != null);
         if (!tradotta && solo) return;
-        if (!tradotta && src) { const [q] = await out.copyPages(src, [k - 1]); out.addPage(q); fatte++; if (k !== n) pg.cleanup(); return; }
+        if (!tradotta && src) { out.addPage([v.width, v.height]); intere.push(k - 1); fatte++; if (k !== n) pg.cleanup(); return; }
         const c = document.createElement('canvas'), an = await Motore.pagina(pg, Math.min(sc, Math.sqrt(16e6 / (v.width * v.height))), tm, null, c);
         const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .9)), img = await out.embedJpg(await blob.arrayBuffer());
         const P = out.addPage([v.width, v.height]); P.drawImage(img, { x: 0, y: 0, width: v.width, height: v.height });
@@ -305,6 +305,8 @@ async function esporta() {
         P.pushOperators(popGraphicsState()); c.width = 0; fatte++; if (k !== n) pg.cleanup();
       });
     }
+    // le pagine non tradotte si copiano tutte insieme: così le immagini comuni restano una volta sola
+    if (!stop && intere.length) { const Q = await out.copyPages(src, intere); intere.forEach((k, i) => { out.removePage(k); out.insertPage(k, Q[i]); }); }
     if (stop) dico('Creazione del PDF fermata.');
     else if (!fatte) dico('Non c’è ancora nessuna pagina tradotta da scaricare.', { e: 1 });
     else {
