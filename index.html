@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8">
+<title>Traduttore di regolamenti</title>
+<meta name="description" content="Traduce regolamenti PDF dall'inglese all'italiano mantenendo l'impaginazione.">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icona-192.png"><link rel="apple-touch-icon" href="icona-192.png"><meta name="theme-color" content="#b01f24">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&family=Barlow+Condensed:ital,wght@0,400;0,700;1,400;1,700&family=EB+Garamond:ital,wght@0,400;0,700;1,400;1,700&family=Grenze:wght@600;700&family=Source+Sans+3:ital,wght@0,400;0,700;1,400;1,700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1d1517);--ink:light-dark(#241517,#f7ecea);--soft:light-dark(#6a5355,#c9b2b1);--red:light-dark(#b01f24,#8e191e);--rule:light-dark(#dcd0cf,#4a3639);--desk:light-dark(#3a2a2d,#120c0d);--gold:#ffd166;--panel:light-dark(#f8f1f0,#2a1f21);--act:light-dark(#b01f24,#ff8a85)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 "Alegreya Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Grenze,Georgia,serif;font-weight:700;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,6vw,52px)}h2{font-size:28px}p{margin:0}
+.band{padding:clamp(24px,4vw,52px) max(5vw,16px)}.in{max-width:1240px;margin:auto}
+button,select,input,textarea{font:inherit;font-size:16px;color:inherit}
+button,select,input[type=number]{min-height:44px;border-radius:6px;border:1px solid var(--rule);background:var(--bg);padding:0 14px}
+button{cursor:pointer;font-weight:700}button:disabled{opacity:.45;cursor:default}
+button.p{background:var(--red);color:#fff;border-color:var(--red)}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+textarea{width:100%;border:1px solid var(--rule);border-radius:6px;background:var(--bg);padding:10px;line-height:1.45}
+small{font-size:14px;color:var(--soft)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<main id="casa">
+<style>
+.hero{background:var(--red);color:#fff}
+.hero .in{display:grid;grid-template-columns:1fr 1fr;gap:clamp(24px,4vw,56px);align-items:center}
+.hero p{font-size:19px;margin:14px 0 22px;max-width:34em}
+.drop{display:grid;gap:4px;place-items:center;text-align:center;border:2px dashed #ffffff99;border-radius:10px;padding:26px 16px;cursor:pointer;background:#0000001f}
+.drop.su,.drop:hover{background:#00000040;border-color:var(--gold)}.drop b{font-size:21px}.drop span{font-size:15px}
+.drop input{position:absolute;opacity:0;width:1px;height:1px}.drop:focus-within{outline:3px solid var(--gold)}
+.fogli{position:relative;aspect-ratio:1.18}
+.fo{position:absolute;width:56%;top:4%;bottom:8%;background:#fffdf8;color:#2a1b1c;padding:5% 4%;font-family:"EB Garamond",serif;box-shadow:0 10px 0 -4px #6e1014;overflow:hidden}
+.fo:first-child{left:0;transform:rotate(-3deg)}.fo:last-child{right:0;top:9%;bottom:3%;transform:rotate(2.5deg)}
+.fo b{font:700 clamp(17px,2.2vw,27px)/1 Grenze,serif;color:#8c1a1e;display:block}
+.fo svg{display:block;width:50%;margin:5% auto}.fo div{columns:2;column-gap:7%;font-size:clamp(8.5px,1.12vw,14px);line-height:1.25;text-align:justify;hyphens:auto}
+@media(max-width:680px){.hero .in{grid-template-columns:1fr}.fogli{order:2;max-width:420px;width:100%;margin:auto}}
+</style>
+<section class="band hero"><div class="in">
+<div><h1>Traduttore di regolamenti</h1>
+<p>Carica un manuale in inglese. I testi passano in italiano e tornano al loro posto: colonne, riquadri, illustrazioni, colori e caratteri restano quelli della pagina.</p>
+<label class="drop" id="drop"><input type="file" id="file" accept="application/pdf,.pdf"><b>Scegli il PDF</b><span>oppure trascinalo qui</span></label>
+<p id="erroreCasa" role="alert" style="font-size:16px;margin-bottom:0"></p></div>
+<div class="fogli" aria-hidden="true">
+<div class="fo"><b>The Sunken Gate</b><svg viewBox="0 0 100 100"><path d="M10 96V48a40 40 0 0 1 80 0v48z" fill="#8c1a1e"/><path d="M22 96V50a28 28 0 0 1 56 0v46z" fill="#2a1b1c"/><path d="M22 74q14-8 28 0t28 0v22H22z" fill="#2f6f8f"/><path d="M36 26v50M50 22v52M64 26v50M23 50h54" stroke="#d9b26a" stroke-width="3" fill="none"/></svg><div lang="en">The old gate lies half under water. Each hero who swims through it must draw one card from the tide deck and keep it hidden until the next round. When the bell rings, reveal every card at once and move the tide marker by the highest value shown.</div></div>
+<div class="fo"><b>La Porta Sommersa</b><svg viewBox="0 0 100 100"><path d="M10 96V48a40 40 0 0 1 80 0v48z" fill="#8c1a1e"/><path d="M22 96V50a28 28 0 0 1 56 0v46z" fill="#2a1b1c"/><path d="M22 74q14-8 28 0t28 0v22H22z" fill="#2f6f8f"/><path d="M36 26v50M50 22v52M64 26v50M23 50h54" stroke="#d9b26a" stroke-width="3" fill="none"/></svg><div lang="it">La vecchia porta è mezza sott'acqua. Ogni eroe che la attraversa a nuoto pesca una carta dal mazzo della marea e la tiene nascosta fino al round seguente. Quando suona la campana, rivelate tutte le carte insieme e spostate il segnalino marea del valore più alto.</div></div>
+</div></div></section>
+<style>
+#libri{list-style:none;padding:0;margin:16px 0 0}#libri li{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:12px 0;border-top:1px solid var(--rule)}
+#libri b{flex:1 1 240px;overflow-wrap:anywhere;font-size:19px}
+</style>
+<section class="band"><div class="in"><h2>I tuoi regolamenti</h2><p id="nessuno" style="margin-top:12px;color:var(--soft)">Qui trovi i PDF che apri, con le traduzioni già fatte. Restano su questo dispositivo, nel browser.</p><ul id="libri"></ul></div></section>
+</main>
+
+<main id="banco" hidden>
+<style>
+#banco{min-height:100vh;display:flex;flex-direction:column}
+.barra{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px max(2vw,16px);border-bottom:1px solid var(--rule)}
+.barra h2{font-size:23px;flex:1 1 180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.barra input[type=number]{width:74px;padding:0 8px}.seg{display:flex}.seg button{border-radius:0;margin-left:-1px;padding:0 12px}.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}.seg [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#stato{padding:10px max(2vw,16px);background:var(--panel);display:grid;gap:6px}#stato[data-e]{background:var(--gold);color:#241517}
+progress{width:100%;height:8px;accent-color:var(--red)}
+.tavolo{flex:1;background:var(--desk);padding:18px max(2vw,12px) 28px;display:flex;gap:18px;justify-content:center;align-items:flex-start}
+.lato{flex:0 1 860px;color:#fff}.lato>span{display:block;font-size:15px;margin-bottom:6px}.carta{position:relative;background:#fff;line-height:0}
+.carta canvas{width:100%;height:auto;display:block}
+.zona{position:absolute;min-height:0;padding:0;border:0;border-radius:2px;background:transparent}.zona:hover,.zona:focus-visible{background:#ffd16655;outline:2px solid var(--gold)}
+@media(max-width:680px){.tavolo[data-v=due]{flex-direction:column}.lato{flex:none;width:100%}}
+</style>
+<div class="barra"><button id="indietro">Indietro</button><h2 id="nome"></h2>
+<button id="apriGloss">Glossario</button><button id="scarica">Scarica PDF</button></div>
+<div class="barra"><button id="prec" aria-label="Pagina precedente">‹</button><label>Pagina <input type="number" id="num" min="1" value="1"></label><span id="tot"></span><button id="succ" aria-label="Pagina successiva">›</button>
+<div class="seg" role="group" aria-label="Vista"><button data-v="en">Originale</button><button data-v="due">Affiancate</button><button data-v="it">Italiano</button></div>
+<span style="flex:1"></span>
+<button class="p" id="tradPag">Traduci questa pagina</button><label>da <input type="number" id="da" min="1"></label><label>a <input type="number" id="al" min="1"></label><button id="tradInt">Traduci intervallo</button></div>
+<div id="stato" hidden role="status"><span id="msg"></span><progress id="prog" hidden></progress><button id="ferma" hidden style="justify-self:start">Ferma</button></div>
+<div class="tavolo" id="tavolo"><div class="lato" id="lEn"><span>Originale</span><div class="carta"><canvas id="cEn"></canvas></div></div><div class="lato" id="lIt"><span id="notaIt">Italiano</span><div class="carta" id="cartaIt"><canvas id="cIt"></canvas></div></div></div>
+</main>
+
+<style>
+dialog{border:0;border-radius:10px;padding:22px;width:min(640px,calc(100vw - 24px));background:var(--bg);color:var(--ink);max-height:90vh;overflow:auto}dialog::backdrop{background:#120c0dbb}
+dialog form{display:grid;gap:12px}.righe{display:flex;flex-wrap:wrap;gap:8px}#edEn{background:var(--panel);padding:10px;border-radius:6px;max-height:26vh;overflow:auto}
+</style>
+<dialog id="dGloss"><form method="dialog"><h2>Glossario</h2>
+<label>Tipo di regolamento <select id="tipo"><option value="5e">D&amp;D 5e / 5.5</option><option value="35">D&amp;D 3.5</option><option value="tavolo">Gioco da tavolo</option><option value="gdr">Altro gioco di ruolo</option></select></label>
+<label>Termini obbligati, uno per riga: inglese = italiano<textarea id="gloss" rows="11" spellcheck="false"></textarea></label>
+<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="metri" style="width:22px;height:22px"> Converti piedi e libbre in metri e chili (5 ft = 1,5 m)</label>
+<small>Vale per le traduzioni nuove. Per applicarlo a una pagina già fatta, aprila e premi «Ritraduci questa pagina».</small>
+<div class="righe"><button class="p" value="ok">Salva</button><button value="no">Annulla</button></div></form></dialog>
+<dialog id="dEd"><form method="dialog"><h2>Correggi il testo</h2><div id="edEn" lang="en"></div>
+<label>Italiano<textarea id="edIt" rows="7"></textarea></label><small id="edNota">I segni come &lt;1&gt;…&lt;/1&gt; tengono grassetti, corsivi e colori: lasciali attorno alle stesse parole.</small>
+<div class="righe"><button class="p" value="ok">Salva</button><button value="en">Lascia in inglese</button><button value="no">Annulla</button></div></form></dialog>
+<dialog id="dPdf"><form method="dialog"><h2>Scarica PDF</h2><p>Le pagine tradotte vengono salvate come immagini nitide con il testo italiano cercabile e copiabile.</p>
+<label>Pagine <select id="quali"><option value="tutte">Tutto il manuale (le altre restano in inglese)</option><option value="solo">Solo le pagine tradotte</option></select></label>
+<label>Qualità <select id="dpi"><option value="150">Leggera, per telefono e tablet</option><option value="220">Alta, per la stampa</option></select></label>
+<div class="righe"><button class="p" value="ok">Crea il PDF</button><button value="no">Annulla</button></div></form></dialog>
+<dialog id="dSi"><form method="dialog"><h2 id="siT"></h2><p id="siP"></p><div class="righe"><button class="p" value="ok" id="siOk"></button><button value="no">Annulla</button></div></form></dialog>
+
+<script src="lib/pdf.min.js"></script>
+<script src="lib/pdf-lib.min.js"></script>
+<script src="rete.js"></script>
+<script src="motore.js"></script>
+<script src="app.js"></script>
+</body></html>
