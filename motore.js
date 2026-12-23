@@ -416,8 +416,8 @@ const Motore = (() => {
   // Disegna la pagina originale su c1 e quella tradotta su c2. tm(p) dà la traduzione del paragrafo o null
   async function pagina(page, scala, tm, c1, c2) {
     const vp = page.getViewport({ scale: scala });
-    const dis = async c => { c.width = Math.round(vp.width); c.height = Math.round(vp.height); const x = c.getContext('2d', { willReadFrequently: !!scansioni[page.pageNumber] }); await page.render({ canvasContext: x, viewport: vp }).promise; return x; };
-    if (!listaOp(page) || c1) await dis(c1 || Object.assign(document.createElement('canvas')));
+    const dis = async c => { c.width = Math.round(vp.width); c.height = Math.round(vp.height); const x = c.getContext('2d', { willReadFrequently: true }); await page.render({ canvasContext: x, viewport: vp }).promise; return x; };
+    if (!listaOp(page) || c1) { const t = c1 || document.createElement('canvas'); await dis(t); if (!c1) t.width = 0; }
     const an = analizza(page);
     if (!c2) return an;
     const cambi = [], coperti = [];

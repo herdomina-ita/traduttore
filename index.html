@@ -97,7 +97,8 @@ dialog h2{color:var(--ottone)}dialog form{display:grid;gap:12px}dialog select{wi
 <label>Italiano<textarea id="edIt" rows="7"></textarea></label><small id="edNota">I segni come &lt;1&gt;…&lt;/1&gt; tengono grassetti, corsivi e colori: lasciali attorno alle stesse parole.</small>
 <div class="righe"><button class="p" value="ok">Salva</button><button value="en">Lascia in inglese</button><button value="no">Annulla</button></div></form></dialog>
 <dialog id="dPdf"><form method="dialog"><h2>Scarica PDF</h2><p>Le pagine tradotte vengono salvate come immagini nitide con il testo italiano cercabile e copiabile.</p>
-<label>Pagine <select id="quali"><option value="tutte">Tutto il manuale (le altre restano in inglese)</option><option value="solo">Solo le pagine tradotte</option></select></label>
+<label>Pagine <select id="quali"><option value="tutte">Tutto il manuale (le altre restano in inglese)</option><option value="solo">Solo le pagine tradotte</option><option value="int">Un intervallo di pagine</option></select></label>
+<div class="righe" id="pdfInt" hidden><label>da <input type="number" id="pdfDa" min="1"></label><label>a <input type="number" id="pdfA" min="1"></label></div>
 <label>Qualità <select id="dpi"><option value="150">Leggera, per telefono e tablet</option><option value="220">Alta, per la stampa</option></select></label>
 <div class="righe"><button class="p" value="ok">Crea il PDF</button><button value="no">Annulla</button></div></form></dialog>
 <dialog id="dSi"><form method="dialog"><h2 id="siT"></h2><p id="siP"></p><div class="righe"><button class="p" value="ok" id="siOk"></button><button value="no">Annulla</button></div></form></dialog>
