@@ -1,11 +1,12 @@
 {
-const REV = 2; // numero di revisione mostrato nell'app: aumenta a ogni aggiornamento
+const REV = 3; // numero di revisione mostrato nell'app: aumenta a ogni aggiornamento
 const $ = i => document.getElementById(i);
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 const SITO = window.SITO; // versione su GitHub: Gemini, OCR e file locali
 if (SITO) pdfjsLib.GlobalWorkerOptions.workerSrc = 'lib/pdf.worker.min.js';
 document.querySelectorAll('.nrev').forEach(e => { e.textContent = REV; });
 const usa = n => window.claude?.use ? window.claude.use(n).catch(() => null) : Promise.resolve(null);
+navigator.storage?.persist?.().catch(() => { });
 const sampleP = usa('sample'), downP = usa('downloads');
 
 const GLOSS = {
@@ -73,14 +74,29 @@ const NOMI = { '5e': 'D&D quinta edizione', '35': 'D&D 3.5', tavolo: 'gioco da t
 /* ---------- memoria sul dispositivo ---------- */
 const db = new Promise(ok => { try { const r = indexedDB.open('regolamenti', 1); r.onupgradeneeded = () => { r.result.createObjectStore('libri', { keyPath: 'id' }); r.result.createObjectStore('pdf'); }; r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); } catch { ok(null); } });
 const idb = async (st, m, f) => { const d = await db; if (!d) return null; return new Promise(ok => { try { const t = d.transaction(st, m), q = f(t.objectStore(st)); t.oncomplete = () => ok(q?.result ?? true); t.onerror = t.onabort = () => ok(null); } catch { ok(null); } }); };
-const salva = () => libro && idb('libri', 'readwrite', s => s.put({ ...libro, quando: Date.now() }));
+let avvisato = false;
+const salva = async () => {
+  if (!libro) return; const b = libro;
+  if (!await idb('libri', 'readwrite', s => s.put({ ...b, quando: Date.now() })) && !avvisato && !(await nuvolaP)) { avvisato = true; $('avviso').hidden = false; }
+};
+/* ---------- salvataggio online (nella versione dentro Claude): ogni gruppo di pagine tradotte parte subito ---------- */
+const nuvolaP = SITO ? Promise.resolve(null) : (async () => {
+  const [db, user] = await Promise.all([usa('db'), usa('user')]); const io = db && user && await user.id().catch(() => null); if (!io) return null;
+  const C = db.collection('data/users/' + io); let n = 0;
+  return {
+    metti: async (id, coppie, pagine) => { for (let i = 0; i < coppie.length || !i; i += 150) { const d = { libro: id, q: Date.now() + n++ / 1000, v: JSON.stringify(coppie.slice(i, i + 150)), p: i ? [] : pagine }; for (let g = 0; g < 3; g++) try { await C.doc().set(d); break; } catch (e) { if (g === 2) throw e; await new Promise(r => setTimeout(r, 1500 * (g + 1))); } } },
+    leggi: async id => (await C.where('libro', '==', id).limit(1000).get()).docs.map(d => d.data()).sort((x, y) => x.q - y.q),
+    togli: async id => { for (const d of (await C.where('libro', '==', id).limit(1000).get()).docs) await C.doc(d.id).delete(); },
+  };
+})().catch(e => { console.error(e); return null; });
+const online = async (b, coppie, pagine = []) => { const c = await nuvolaP; if (c && (coppie.length || pagine.length)) await c.metti(b.id, coppie, pagine).catch(e => console.error('salvataggio online', e)); };
 
 let libro = null, pdf = null, bytes = null, n = 1, vista = innerWidth < 700 ? 'it' : 'due', lavoro = null, disegno = 0;
 let coda = Promise.resolve();
 const uno = f => { const r = coda.then(f); coda = r.catch(() => { }); return r; }; // una sola operazione alla volta sulle pagine
 const tm = p => { const t = p.serve ? libro.tm[p.src] : null; return t && t !== p.src ? t : null; };
 
-function dico(t, o = {}) { $('stato').hidden = !t; $('msg').textContent = t || ''; $('stato').toggleAttribute('data-e', !!o.e); $('prog').hidden = o.p == null; if (o.p != null) { $('prog').max = 1; $('prog').value = o.p; } $('ferma').hidden = !o.f; const d = $('dado'); d.hidden = !o.f; if (o.f && !d.dataset.via) { d.dataset.via = 1; window.D20?.(d); } }
+function dico(t, o = {}) { $('stato').hidden = !t; $('msg').textContent = t || ''; $('stato').toggleAttribute('data-e', !!o.e); $('prog').hidden = o.p == null; if (o.p != null) { $('prog').max = 1; $('prog').value = o.p; } $('ferma').hidden = !o.f; $('riprendi').hidden = true; const d = $('dado'); d.hidden = !o.f; if (o.f && !d.dataset.via) { d.dataset.via = 1; window.D20?.(d); } }
 function chiedi(d) { return new Promise(ok => { d.returnValue = 'no'; d.onclose = () => ok(d.returnValue); d.showModal(); }); }
 function conferma(t, p, si) { $('siT').textContent = t; $('siP').textContent = p; $('siOk').textContent = si; return chiedi($('dSi')).then(r => r === 'ok'); }
 
@@ -94,12 +110,12 @@ async function elenco() {
     i.style.width = k / b.pagine * 100 + '%'; tacca.append(i); piede.append(a, x);
     corpo.append(crea('b', '', b.nome), crea('small', '', `${k} ${k === 1 ? 'pagina tradotta' : 'pagine tradotte'} su ${b.pagine}`), tacca, piede);
     a.onclick = async () => { const d = await idb('pdf', 'readonly', s => s.get(b.id)); if (d) apri(d, b.nome); else $('erroreCasa').textContent = 'Il PDF non è più in memoria: ricaricalo, la traduzione è ancora salvata.'; };
-    x.onclick = async () => { if (await conferma('Eliminare il regolamento?', `«${b.nome}» e la sua traduzione spariscono da questo dispositivo. Non si può annullare.`, 'Elimina')) { await idb('libri', 'readwrite', s => s.delete(b.id)); await idb('pdf', 'readwrite', s => s.delete(b.id)); elenco(); } };
+    x.onclick = async () => { if (await conferma('Eliminare il regolamento?', `«${b.nome}» e la sua traduzione spariscono da qui e dal salvataggio online. Non si può annullare.`, 'Elimina')) { await idb('libri', 'readwrite', s => s.delete(b.id)); await idb('pdf', 'readwrite', s => s.delete(b.id)); (await nuvolaP)?.togli(b.id).catch(console.error); elenco(); } };
     li.append(cop, corpo); $('libri').append(li);
   }
 }
 
-async function apri(buf, nome, pag = 1) {
+async function apri(buf, nome, pag = 1, riprendi = false) {
   $('erroreCasa').textContent = 'Apro il manuale…';
   try {
     bytes = new Uint8Array(buf);
@@ -108,12 +124,28 @@ async function apri(buf, nome, pag = 1) {
     pdf = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false, ...(SITO ? { standardFontDataUrl: new URL('lib/standard_fonts/', document.baseURI).href } : {}) }).promise;
     libro = (await idb('libri', 'readonly', s => s.get(id))) || null;
     if (!libro?.id) { libro = { id, nome, pagine: pdf.numPages, tm: {}, fatte: {}, tipo: '5e', gloss: GLOSS['5e'], metri: true }; idb('pdf', 'readwrite', s => s.put(bytes.slice().buffer, id)); }
+    else if (!(await idb('pdf', 'readonly', s => s.getKey(id)))?.length) idb('pdf', 'readwrite', s => s.put(bytes.slice().buffer, id));
+    // unisce quello che è salvato online: se il dispositivo ha perso qualcosa, torna
+    const D = await Promise.race([nuvolaP.then(c => c?.leggi(id)), new Promise(r => setTimeout(r, 12000))]).catch(e => console.error(e));
+    for (const d of D || []) { for (const [k, v] of JSON.parse(d.v)) libro.tm[k] = v; for (const p of d.p || []) libro.fatte[p] = 1; }
+    if (D && !D.length && Object.keys(libro.tm).length) online(libro, Object.entries(libro.tm), Object.keys(libro.fatte).map(Number));
     libro.ocr ||= {}; Motore.usaScansioni(libro.ocr); salva();
   } catch (e) { $('erroreCasa').textContent = e?.name === 'PasswordException' ? 'Il PDF è protetto da password: togli la protezione e ricaricalo.' : 'Non riesco ad aprire questo file. Controlla che sia un PDF integro.'; return; }
   $('erroreCasa').textContent = ''; $('casa').hidden = true; $('banco').hidden = false; $('nome').textContent = nome; dico('');
   $('tot').textContent = `di ${pdf.numPages}`; for (const i of ['num', 'da', 'al']) $(i).max = pdf.numPages; $('da').value = 1; $('al').value = Math.min(pdf.numPages, 10);
-  scrollTo(0, 0); await Motore.pronto(); vai(pag); copertina(pdf, libro); campiona(pdf);
+  scrollTo(0, 0); await Motore.pronto(); vai(pag); copertina(pdf, libro); campiona(pdf).then(() => riconta(pdf, libro));
+  if (libro.corso) { if (riprendi) traduci(...libro.corso); else { dico(`La traduzione delle pagine ${libro.corso[0]}-${libro.corso[1]} si era interrotta. Quello che era già fatto è salvato.`); $('riprendi').hidden = false; } }
 }
+// Ricontrolla quali pagine sono davvero tradotte, guardando i testi e non il contatore
+async function riconta(d, b) {
+  if (b.contato === 3 || !Object.keys(b.tm).length) return;
+  for (let k = 1; k <= d.numPages; k++) {
+    if (pdf !== d) return; if (b.fatte[k]) continue;
+    await uno(async () => { if (pdf !== d) return; const pg = await d.getPage(k), an = await Motore.pagina(pg, .12, () => null); if (completa(an, b)) b.fatte[k] = 1; if (k !== n) pg.cleanup(); }).catch(() => { });
+  }
+  b.contato = 3; if (libro === b) salva();
+}
+const completa = (an, b) => { const s = an.par.filter(p => p.serve), f = s.filter(p => b.tm[p.src]).length; return f > 0 && f >= s.length * .8; };
 // Miniatura della prima pagina per lo scaffale
 async function copertina(d, b) {
   if (b.cop) return;
@@ -157,7 +189,7 @@ async function mostra() {
 async function correggi(p) {
   $('edEn').textContent = p.puro; $('edIt').value = libro.tm[p.src] || p.src; $('edNota').hidden = !/<\d/.test(p.src);
   const r = await chiedi($('dEd')); if (r === 'no') return;
-  libro.tm[p.src] = r === 'en' ? p.src : $('edIt').value.trim() || p.src; salva(); mostra();
+  libro.tm[p.src] = r === 'en' ? p.src : $('edIt').value.trim() || p.src; salva(); online(libro, [[p.src, libro.tm[p.src]]]); mostra();
 }
 
 /* ---------- traduzione ---------- */
@@ -185,17 +217,17 @@ async function traduci(da, al, rifai) {
   if (lavoro) return;
   const sample = await sampleP;
   if (!sample) return dico('La traduzione funziona solo aprendo questa pagina dentro Claude, con il tuo account.', { e: 1 });
-  const L = lavoro = { ctl: new AbortController(), libro }; const tot = al - da + 1; let fatte = 0, saltate = 0, errore = null, prossima = da, vuote = 0;
+  const L = lavoro = { ctl: new AbortController(), libro }; const tot = al - da + 1; let fatte = 0, saltate = 0, errore = null, prossima = da, vuote = 0, guasti = 0; libro.corso = [da, al, rifai && da === al];
   const bott = v => { $('tradInt').disabled = $('tradPag').disabled = $('scarica').disabled = v; };
-  bott(true); const agg = () => dico(`Traduco… ${fatte} di ${tot} ${tot === 1 ? 'pagina' : 'pagine'}. Puoi continuare a sfogliare.`, { p: Math.max(.03, fatte / tot), f: 1 }); agg();
+  bott(true); const agg = () => dico(`Traduco… ${fatte - saltate} di ${tot} ${tot === 1 ? 'pagina' : 'pagine'}${saltate ? `, ${saltate} non riuscite` : ''}. Ogni pagina finita è già salvata.`, { p: Math.max(.03, fatte / tot), f: 1 }); agg();
   const inCorso = new Set();
   async function pacco() { // raccoglie pagine consecutive fino a circa 7000 caratteri
-    const P = { pag: [], v: {}, src: {} }; let q = 0;
+    const P = { pag: [], v: {}, src: {}, an: {} }; let q = 0;
     while (prossima <= al && q < 7000 && P.pag.length < 6) {
       const k = prossima++; let an;
       try { an = await uno(async () => { const pg = await pdf.getPage(k); let r = await Motore.pagina(pg, .2, tm); if (r.vuota && window.OCR && !L.libro.ocr[k]) { dico(`Leggo la scansione della pagina ${k}…`, { p: Math.max(.03, fatte / tot), f: 1 }); L.libro.ocr[k] = await window.OCR(pg); r = await Motore.pagina(pg, .2, tm); } if (k !== n) pg.cleanup(); return r; }); } catch (e) { console.error(e); saltate++; fatte++; continue; }
       if (an.vuota) vuote++;
-      P.pag.push(k);
+      P.pag.push(k); P.an[k] = { par: an.par.map(p => ({ serve: p.serve, src: p.src })) };
       for (const p of an.par) if (p.serve && (rifai || !libro.tm[p.src]) && !inCorso.has(p.src)) { inCorso.add(p.src); const id = `${k}.${p.n}`; P.v[id] = p.src; P.src[id] = p.src; q += p.src.length; }
     }
     return P;
@@ -209,25 +241,35 @@ async function traduci(da, al, rifai) {
   async function operaio() {
     while (!errore && !L.ctl.signal.aborted) {
       const P = await pacco(); if (!P.pag.length) { if (prossima > al) return; continue; }
-      const k = Object.keys(P.v); let ok = true;
-      if (k.length) try {
-        const mezzo = JSON.stringify(P.v).length > 14000 ? Math.ceil(k.length / 2) : k.length;
-        for (let i = 0; i < k.length; i += mezzo) {
-          const r = await chiama(Object.fromEntries(k.slice(i, i + mezzo).map(q => [q, P.v[q]])));
-          for (const q of k.slice(i, i + mezzo)) if (typeof r?.[q] === 'string' && r[q].trim()) L.libro.tm[P.src[q]] = r[q].trim(); else ok = false;
+      let k = Object.keys(P.v), male = 0; const nuovi = [];
+      try {
+        // due passaggi: nel secondo chiede solo i paragrafi che mancano nella prima risposta
+        for (let giro = 0; k.length && giro < 2; giro++) {
+          const mezzo = JSON.stringify(P.v).length > 14000 ? Math.ceil(k.length / 2) : k.length, mancano = [];
+          for (let i = 0; i < k.length; i += mezzo) {
+            const pezzo = k.slice(i, i + mezzo), r = await chiama(Object.fromEntries(pezzo.map(q => [q, P.v[q]])));
+            for (const q of pezzo) if (typeof r?.[q] === 'string' && r[q].trim()) { L.libro.tm[P.src[q]] = r[q].trim(); nuovi.push([P.src[q], r[q].trim()]); } else mancano.push(q);
+          }
+          k = mancano;
         }
+        guasti = 0;
       } catch (e) {
-        if (e?.code === 'cancelled') return;
-        console.error(e); ok = false;
-        if (!['invalid_json', 'refused', 'empty_completion', 'upstream_error', 'prompt_too_large'].includes(e?.code)) errore = e; else saltate += P.pag.length;
+        if (e?.code !== 'cancelled') {
+          console.error(e); male = 1;
+          if (!['invalid_json', 'refused', 'empty_completion', 'upstream_error', 'prompt_too_large'].includes(e?.code) || ++guasti >= 3) errore = e;
+        }
       }
-      if (ok) for (const q of P.pag) L.libro.fatte[q] = 1;
-      fatte += P.pag.length; if (libro === L.libro) { salva(); if (!errore) agg(); if (P.pag.includes(n)) mostra(); }
+      const buone = P.pag.filter(q => completa(P.an[q], L.libro)); for (const q of buone) L.libro.fatte[q] = 1;
+      if (libro === L.libro) await salva();
+      await online(L.libro, nuovi, buone);
+      if (L.ctl.signal.aborted) return;
+      if (male) saltate += P.pag.filter(q => !L.libro.fatte[q]).length; fatte += P.pag.length;
+      if (libro === L.libro) { if (!errore) agg(); if (P.pag.includes(n)) mostra(); }
     }
   }
   await Promise.all(tot > 6 ? [operaio(), operaio()] : [operaio()]);
-  const fermato = L.ctl.signal.aborted; lavoro = null; bott(false); if (libro !== L.libro) return; salva();
-  if (errore) dico(errore.testo || ERR[errore.code] || 'Claude non risponde. Le pagine già tradotte sono salvate: riprova tra poco.', { e: 1 });
+  const fermato = L.ctl.signal.aborted; lavoro = null; bott(false); if (!errore && !saltate) delete L.libro.corso; if (libro !== L.libro) return; salva();
+  if (errore) { dico(errore.testo || ERR[errore.code] || 'Il traduttore non risponde: mi sono fermato per non sprecare tentativi. Le pagine già tradotte sono salvate.', { e: 1 }); $('riprendi').hidden = false; }
   else if (fermato) dico('Traduzione fermata. Quello che è già tradotto è salvato.');
   else if (vuote === tot) dico(window.OCR ? 'In queste pagine non ho trovato testo leggibile.' : 'Queste pagine sono scansioni senza testo: passale prima in un programma OCR (testo riconoscibile) e ricarica il PDF.', { e: 1 });
   else if (saltate) dico(`Alcune pagine non sono riuscite (${saltate}). Premi di nuovo «Traduci»: rifà solo quello che manca.`, { e: 1 });
@@ -278,7 +320,7 @@ const prendi = async f => { if (!f) return; if (f.type && f.type !== 'applicatio
 $('file').onchange = e => { prendi(e.target.files[0]); e.target.value = ''; };
 addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('su'); });
 addEventListener('dragleave', () => $('drop').classList.remove('su'));
-addEventListener('drop', e => { e.preventDefault(); $('drop').classList.remove('su'); if (!lavoro) prendi(e.dataTransfer.files[0]); });
+addEventListener('drop', e => { e.preventDefault(); $('drop').classList.remove('su'); const f = e.dataTransfer.files[0]; if (lavoro || !f) return; if (/\.json$/i.test(f.name) && !$('banco').hidden) ripristina(f); else prendi(f); });
 $('indietro').onclick = () => { lavoro?.ctl.abort(); salva(); $('banco').hidden = true; $('casa').hidden = false; elenco(); };
 $('prec').onclick = () => vai(n - 1); $('succ').onclick = () => vai(n + 1); $('num').onchange = e => vai(e.target.value);
 document.querySelectorAll('.seg button').forEach(b => b.onclick = () => { vista = b.dataset.v; mostra(); });
@@ -289,10 +331,24 @@ $('tradInt').onclick = async () => {
   if (b - a < 20 || await conferma(`Tradurre ${b - a + 1} pagine?`, (SITO ? 'Con l’uso gratuito di Gemini un manuale lungo può richiedere più giorni. ' : 'La traduzione consuma il tuo utilizzo di Claude. ') + 'Puoi fermarla quando vuoi e riprendere: le pagine già fatte non si rifanno.', 'Traduci')) traduci(a, b);
 };
 $('ferma').onclick = () => lavoro?.ctl.abort(); $('scarica').onclick = esporta;
+$('riprendi').onclick = () => libro?.corso && traduci(...libro.corso);
+$('copia').onclick = async () => { const d = await downP; if (!d) return dico('Qui non posso salvare file.', { e: 1 }); d.save({ filename: libro.nome.replace(/[^\p{L}\p{N} ._-]/gu, '') + ' - traduzione.json', data: new Blob([JSON.stringify({ traduttore: 1, id: libro.id, nome: libro.nome, tm: libro.tm, fatte: libro.fatte, gloss: libro.gloss, tipo: libro.tipo, metri: libro.metri, ocr: libro.ocr })], { type: 'application/json' }) }).then(() => dico('Copia della traduzione salvata. Per rimetterla, apri il PDF e trascina qui il file.'), e => e?.code !== 'declined' && dico('Non sono riuscito a salvare la copia.', { e: 1 })); };
+$('copiaIn').onclick = () => $('fileCopia').click();
+$('fileCopia').onchange = e => { ripristina(e.target.files[0]); e.target.value = ''; };
+async function ripristina(f) {
+  if (!f) return;
+  try {
+    const c = JSON.parse(await f.text()); if (c.traduttore !== 1 || typeof c.tm !== 'object') throw 0;
+    if (c.id !== libro.id && !await conferma('È la copia di un altro PDF', `La copia è di «${c.nome}». Vale solo per i testi identici.`, 'Usa lo stesso')) return;
+    const v = Object.entries(c.tm).filter(x => typeof x[1] === 'string'); for (const [k, t] of v) libro.tm[k] = t;
+    if (c.id === libro.id) { Object.assign(libro.fatte, c.fatte); Object.assign(libro.ocr, c.ocr); }
+    libro.contato = 0; await salva(); online(libro, v, Object.keys(libro.fatte).map(Number)); dico(`Traduzione ripristinata: ${v.length} testi.`); mostra(); riconta(pdf, libro);
+  } catch { dico('Questo file non è una copia della traduzione.', { e: 1 }); }
+}
 $('tipo').onchange = e => { const t = $('gloss').value.trim(); if (!t || Object.values(GLOSS).includes(t)) $('gloss').value = GLOSS[e.target.value]; $('metri').checked = e.target.value === '5e' || e.target.value === '35'; };
 $('apriGloss').onclick = async () => { $('tipo').value = libro.tipo; $('gloss').value = libro.gloss; $('metri').checked = libro.metri; if (await chiedi($('dGloss')) === 'ok') { libro.tipo = $('tipo').value; libro.gloss = $('gloss').value.trim(); libro.metri = $('metri').checked; salva(); } };
 
-const h = window.claude?.hot, via = async d => { await elenco(); if (d?.id) { const b = await idb('pdf', 'readonly', s => s.get(d.id)); if (b) { vista = d.vista; apri(b, d.nome, d.n); } } };
-h?.snapshot?.(() => $('banco').hidden ? {} : { id: libro.id, nome: libro.nome, n, vista });
+const h = window.claude?.hot, via = async d => { await elenco(); if (d?.id) { const b = await idb('pdf', 'readonly', s => s.get(d.id)); if (b) { vista = d.vista; apri(b, d.nome, d.n, d.corso); } } };
+h?.snapshot?.(() => $('banco').hidden ? {} : { id: libro.id, nome: libro.nome, n, vista, corso: !!lavoro && !!libro.corso });
 h?.ready ? h.ready(via) : via(h?.data);
 }
