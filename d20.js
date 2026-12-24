@@ -1,4 +1,5 @@
 window.D20 = (() => {
+  const requestAnimationFrame = window.requestAnimationFrame.bind(window);
   const P = (1 + Math.sqrt(5)) / 2, V = [];
   for (const a of [1, -1]) for (const b of [1, -1]) V.push([0, a * P, b], [a * P, b, 0], [b, 0, a * P]);
   const R0 = Math.hypot(1, P); V.forEach((v, i) => V[i] = v.map(x => x / R0));

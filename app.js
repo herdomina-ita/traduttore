@@ -1,5 +1,5 @@
 {
-const REV = 5; // numero di revisione mostrato nell'app: aumenta a ogni aggiornamento
+const REV = 6; // numero di revisione mostrato nell'app: aumenta a ogni aggiornamento
 const $ = i => document.getElementById(i);
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 const SITO = window.SITO; // versione su GitHub: Gemini, OCR e file locali
@@ -92,6 +92,9 @@ const nuvolaP = SITO ? Promise.resolve(null) : (async () => {
 const online = async (b, coppie, pagine = []) => { const c = await nuvolaP; if (c && (coppie.length || pagine.length)) await c.metti(b.id, coppie, pagine).catch(e => console.error('salvataggio online', e)); };
 
 let libro = null, pdf = null, bytes = null, n = 1, vista = innerWidth < 700 ? 'it' : 'due', lavoro = null, disegno = 0;
+// pdf.js disegna a colpi di requestAnimationFrame, che il browser sospende nelle schede in secondo piano: qui va avanti comunque
+const canale = new MessageChannel(), attesa = []; canale.port1.onmessage = () => { const f = attesa.shift(); f?.(performance.now()); };
+window.requestAnimationFrame = f => { attesa.push(f); canale.port2.postMessage(0); return 0; };
 const TELE = {
   create(w, h) { if (w <= 0 || h <= 0) throw new Error('tela vuota'); const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h; return { canvas, context: canvas.getContext('2d', { willReadFrequently: true }) }; },
   reset(c, w, h) { c.canvas.width = w; c.canvas.height = h; },
