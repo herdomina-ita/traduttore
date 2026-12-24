@@ -1,5 +1,5 @@
 {
-const REV = 14; // numero di revisione mostrato nell'app: aumenta a ogni aggiornamento
+const REV = 15; // numero di revisione mostrato nell'app: aumenta a ogni aggiornamento
 const $ = i => document.getElementById(i);
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 const SITO = window.SITO; // versione su GitHub: Gemini, OCR e file locali
@@ -157,7 +157,7 @@ async function elenco() {
     for (const o of O) {
       if ([...$('libri').children].some(l => l.dataset.id === o.origDi)) continue;
       if (!o.file) { // troppo grande per il salvataggio online: serve di nuovo il file
-        const b = document.createElement('button'); b.className = 'oro'; b.textContent = 'Scegli il PDF originale'; b.onclick = () => $('file').click();
+        const b = document.createElement('button'); b.className = 'oro'; b.textContent = 'Scegli il PDF'; b.style.flex = 'none'; b.onclick = () => $('file').click();
         scheda(o.origDi, o.nome, `${o.pagine} pagine. La traduzione è salvata online: per vederla scegli di nuovo il PDF inglese.`).querySelector('.corpo div:last-child').append(b); continue;
       }
       const b = document.createElement('button'); b.className = 'oro'; b.textContent = 'Apri';
