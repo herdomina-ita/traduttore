@@ -157,17 +157,18 @@ const Motore = (() => {
     // 3. sequenze sulla stessa linea di base
     const L = [];
     for (const q of pezzi) { unione(q); q.fs = mediana(q.g.map(g => g.fs)); }
-    pezzi.push(...icone(pezzi, gl.figure));
+    const ico = icone(pezzi, gl.figure); pezzi.push(...ico);
     pezzi.sort((a, b) => a.x0 - b.x0);
     for (const q of pezzi) {
       const l = !q.guida && L.find(l => !l.guida && Math.abs(l.y - q.y) < .2 * q.fs && q.x0 - l.x1 > -.3 * q.fs && q.x0 - l.x1 < .85 * q.fs && q.fs / l.fs < 2 && l.fs / q.fs < 2);
       if (l) { q.g[0].pre = q.x0 - l.x1 > .15 * q.fs; l.g.push(...q.g); unione(l); if (q.g.length > l.g.length / 2) l.fs = q.fs; } else L.push(q);
     }
     for (let i = L.length; i--;) if (L[i].g.every(g => g.ic)) L.splice(i, 1);
+    L.push(...(ico.ferme || []));
     for (const l of L) if (l.g.some(g => g.ic)) l.fs = mediana(l.g.filter(g => !g.ic).map(g => g.fs));
     // 4. capilettera
     for (const d of [...L]) {
-      if (d.g.length > 2 || !/^\p{L}+$/u.test(d.g.map(g => g.u).join(''))) continue;
+      if (d.guida || d.g.length > 2 || !/^\p{L}+$/u.test(d.g.map(g => g.u).join(''))) continue;
       const c = L.filter(l => l !== d && l.fs * 1.8 < d.fs && l.x0 - d.x1 > -.3 * d.fs && l.x0 - d.x1 < .6 * d.fs && l.y <= d.y + 1 && l.y > d.y - d.fs).sort((a, b) => a.y - b.y)[0];
       if (!c) continue;
       const s = c.g[0];
@@ -211,6 +212,8 @@ const Motore = (() => {
       }
       if (!presi.length) break; cand = cand.filter(g => !presi.includes(g));
     }
+    // le altre icone vicine a una riga restano ferme, ma il testo non deve finirci sopra
+    R.ferme = cand.flatMap(g => { const [x0, y0, x1, y1] = g.b, h = y1 - y0, cy = (y0 + y1) / 2, q = T0.find(q => h > .5 * q.fs && h < 2.4 * q.fs && x1 - x0 < 4 * q.fs && cy > q.y - q.fs && cy < q.y + .3 * q.fs && (x0 >= q.x1 ? x0 - q.x1 : q.x0 - x1) >= 0 && Math.max(x0 - q.x1, q.x0 - x1) < 8 * q.fs); return q ? [{ g: [], y: q.y, fs: q.fs, x0, x1, guida: 1 }] : []; });
     return R;
   }
 
@@ -506,7 +509,7 @@ const Motore = (() => {
     }
     // icone citate nella traduzione: si ritagliano dal fondo e si ridisegnano accanto alle loro parole
     const usate = [], tolte = [], opl = listaOp(page);
-    for (const p of an.par) { const t = tm(p); if (t != null) for (const [, i] of t.matchAll(/\{(\d+)\}/g)) if (p.icone[i - 1]) usate.push(p.icone[i - 1]); }
+    for (const f of an.cornici) if (f.p.some(p => tm(p) != null)) for (const p of f.p) { const t = tm(p) ?? p.src; for (const [, i] of t.matchAll(/\{(\d+)\}/g)) if (p.icone[i - 1]) usate.push(p.icone[i - 1]); }
     let x; try {
       let con = null;
       if (usate.length) {
