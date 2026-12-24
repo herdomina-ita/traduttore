@@ -1,5 +1,5 @@
 {
-const REV = 17; // numero di revisione mostrato nell'app: aumenta a ogni aggiornamento
+const REV = 18; // numero di revisione mostrato nell'app: aumenta a ogni aggiornamento
 const $ = i => document.getElementById(i);
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 const SITO = window.SITO; // versione su GitHub: Gemini, OCR e file locali
@@ -75,9 +75,10 @@ damage = danno`};
 const NOMI = { '5e': 'D&D quinta edizione', '35': 'D&D 3.5', tavolo: 'gioco da tavolo', gdr: 'gioco di ruolo' };
 
 /* ---------- parole decise dall'utente per certi manuali: valgono sempre, anche sui testi già tradotti ---------- */
-const DECISE = [{ id: ['89b7ad8c827a142756948d92', '5e8dee44404c196fe51b5f36'], nome: /^MC_core|Mutant.?Chronicles.*Brotherhood/i, gloss: 'Brotherhood = Fratellanza (sempre, anche nei nomi composti; mai «Confraternita» e mai in inglese)',
-  cambia: t => t.replace(/confraternit([ae])/gi, (m, v) => m === m.toUpperCase() ? 'FRATELLANZ' + v : (m[0] === 'C' ? 'Fratellanz' : 'fratellanz') + v.toLowerCase()) }];
-const decise = b => DECISE.filter(d => d.id.includes(b.id) || d.nome.test(b.nome)), fissa = (t, b) => decise(b).reduce((x, d) => d.cambia(x), t);
+const DECISE = [{ id: ['89b7ad8c827a142756948d92'], nome: /^MC_core|Mutant.?Chronicles/i, gloss: 'Brotherhood = Fratellanza (sempre, anche nei nomi composti; mai «Confraternita» e mai in inglese)',
+  // minuscola e senza Brotherhood nell'originale è una confraternita qualsiasi: resta
+  cambia: (t, k) => t.replace(/confraternit([ae])/gi, (m, v) => m === m.toUpperCase() ? 'FRATELLANZ' + v : m[0] === 'C' ? 'Fratellanz' + v.toLowerCase() : /b(ro|or)therh|brotherb/i.test(k.replace(/<[^>]*>|[\s\u00ad-]/g, '')) ? 'fratellanz' + v.toLowerCase() : m) }];
+const decise = b => DECISE.filter(d => d.id.includes(b.id) || d.nome.test(b.nome)), fissa = (t, b, k) => decise(b).reduce((x, d) => d.cambia(x, k), t);
 
 /* ---------- memoria sul dispositivo ---------- */
 const db = new Promise(ok => { try { const r = indexedDB.open('regolamenti', 1); r.onupgradeneeded = () => { r.result.createObjectStore('libri', { keyPath: 'id' }); r.result.createObjectStore('pdf'); }; r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); } catch { ok(null); } });
@@ -203,11 +204,11 @@ async function apri(buf, nome, pag = 1, riprendi = false) {
     let l = await idb('libri', 'readonly', s => s.get(id));
     if (!l?.id) { l = { id, nome, pagine: d.numPages, tm: {}, fatte: {}, tipo: '5e', gloss: GLOSS['5e'], metri: true }; idb('pdf', 'readwrite', s => s.put(B.slice().buffer, id)); }
     else if (!(await idb('pdf', 'readonly', s => s.getKey(id)))?.length) idb('pdf', 'readwrite', s => s.put(B.slice().buffer, id));
-    l.ocr ||= {}; for (const k in l.tm) l.tm[k] = fissa(l.tm[k], l);
+    l.ocr ||= {}; for (const k in l.tm) l.tm[k] = fissa(l.tm[k], l, k);
     // unisce quello che è salvato online: se il dispositivo ha perso qualcosa, torna
     const unisci = async () => {
       const D = await (await nuvolaP)?.leggi(id); if (!D) return 0; let nuove = 0;
-      for (const r of D) { for (const [k, v0] of JSON.parse(r.v)) { const v = fissa(v0, l); if (l.tm[k] !== v) nuove++; l.tm[k] = v; } for (const p of r.p || []) l.fatte[p] = 1; }
+      for (const r of D) { for (const [k, v0] of JSON.parse(r.v)) { const v = fissa(v0, l, k); if (l.tm[k] !== v) nuove++; l.tm[k] = v; } for (const p of r.p || []) l.fatte[p] = 1; }
       if (!D.length && Object.keys(l.tm).length) online(l, Object.entries(l.tm), Object.keys(l.fatte).map(Number));
       return nuove;
     };
@@ -343,7 +344,7 @@ async function traduci(da, al, rifai) {
           for (let i = 0; i < k.length; i += mezzo) {
             const pezzo = k.slice(i, i + mezzo), r = await chiama(Object.fromEntries(pezzo.map(q => [q, P.v[q]])));
             for (const q of pezzo) if (typeof r?.[q] === 'string' && r[q].trim()) {
-              let t = fissa(r[q].trim(), L.libro); const viste = new Set(); // ogni icona una volta sola; quelle dimenticate vanno in fondo
+              let t = fissa(r[q].trim(), L.libro, P.src[q]); const viste = new Set(); // ogni icona una volta sola; quelle dimenticate vanno in fondo
               t = t.replace(/ ?\{(\d+)\}/g, (m, i) => viste.has(i) || !P.src[q].includes(`{${i}}`) ? '' : (viste.add(i), m));
               for (const [m, i] of P.src[q].matchAll(/\{(\d+)\}/g)) if (!viste.has(i)) t += ' ' + m;
               L.libro.tm[P.src[q]] = t; nuovi.push([P.src[q], t]);
