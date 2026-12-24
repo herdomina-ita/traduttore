@@ -1,5 +1,5 @@
 {
-const REV = 11; // numero di revisione mostrato nell'app: aumenta a ogni aggiornamento
+const REV = 12; // numero di revisione mostrato nell'app: aumenta a ogni aggiornamento
 const $ = i => document.getElementById(i);
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 const SITO = window.SITO; // versione su GitHub: Gemini, OCR e file locali
@@ -8,6 +8,9 @@ document.querySelectorAll('.nrev').forEach(e => { e.textContent = REV; });
 const usa = n => window.claude?.use ? window.claude.use(n).catch(() => null) : Promise.resolve(null);
 navigator.storage?.persist?.().catch(() => { });
 const sampleP = usa('sample'), downP = usa('downloads');
+
+// carattere gotico delle carte, ricostruito dai PDF: è salvato solo nella versione privata dentro Claude
+const goticoP = SITO ? Promise.resolve() : fetch('/_blob/6cb70ae2cd98b59070be8c9cb51ea0db').then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status)).then(b => Motore.carica('Gotico carte', b)).catch(e => console.error('gotico', e));
 
 const GLOSS = {
 '5e': `saving throw = tiro salvezza
@@ -118,7 +121,13 @@ const TELE = {
 };
 let attendiUnione = null, coda = Promise.resolve();
 const uno = f => { const r = coda.then(f); coda = r.catch(() => { }); return r; }; // una sola operazione alla volta sulle pagine
-const tm = p => { const t = p.serve ? libro.tm[p.src] || libro.tm[p.src0] : null; return t && t !== p.src && t !== p.src0 ? t : null; };
+// la traduzione di un testo: conta il testo, non gli spazi attorno alle icone
+const indici = new WeakMap(), stretto = t => t.replace(/\s+/g, '');
+const gia = (b, k) => {
+  if (b.tm[k]) return b.tm[k]; const n = Object.keys(b.tm).length; let q = indici.get(b);
+  if (!q || q.n !== n) { q = { n, m: new Map(Object.entries(b.tm).map(([k, v]) => [stretto(k), v])) }; indici.set(b, q); } return q.m.get(stretto(k));
+};
+const tm = p => { const t = p.serve ? gia(libro, p.src) || libro.tm[p.src0] : null; return t && t !== p.src && t !== p.src0 ? t : null; };
 
 function dico(t, o = {}) { $('stato').hidden = !t; $('msg').textContent = t || ''; $('stato').toggleAttribute('data-e', !!o.e); $('prog').hidden = o.p == null; if (o.p != null) { $('prog').max = 1; $('prog').value = o.p; } $('ferma').hidden = !o.f; $('riprendi').hidden = true; const d = $('dado'); d.hidden = !o.f; if (o.f && !d.dataset.via) { d.dataset.via = 1; window.D20?.(d); } }
 function chiedi(d) { return new Promise(ok => { d.returnValue = 'no'; d.onclose = () => ok(d.returnValue); d.showModal(); }); }
@@ -201,22 +210,22 @@ async function apri(buf, nome, pag = 1, riprendi = false) {
     $('erroreCasa').textContent = e?.name === 'PasswordException' ? 'Il PDF è protetto da password: togli la protezione e ricaricalo.' : 'Non riesco ad aprire questo file. Controlla che sia un PDF integro.'; return;
   }
   dico(''); $('tot').textContent = `di ${pdf.numPages}`; for (const i of ['num', 'da', 'al']) $(i).max = pdf.numPages; $('da').value = 1; $('al').value = Math.min(pdf.numPages, 10);
-  await Motore.pronto(); if (vecchia()) return;
+  await Promise.race([goticoP, new Promise(r => setTimeout(r, 5000))]); await Motore.pronto(); if (vecchia()) return;
   vai(pag); copertina(pdf, libro); { const d = pdf, l = libro; raccolta = campiona(d); raccolta.then(() => attendiUnione).then(() => pdf === d && riconta(d, l)); }
   if (libro.corso) { if (riprendi) traduci(...libro.corso); else { dico(`La traduzione delle pagine ${libro.corso[0]}-${libro.corso[1]} si era interrotta. Quello che era già fatto è salvato.`); $('riprendi').hidden = false; } }
 }
 // Ricontrolla quali pagine sono davvero tradotte, guardando i testi e non il contatore
 async function riconta(d, b) {
-  if (b.contato === 8 || !Object.keys(b.tm).length) return; let mancano = 0;
+  if (b.contato === 9 || !Object.keys(b.tm).length) return; let mancano = 0;
   for (let k = 1; k <= d.numPages; k++) {
     if (pdf !== d || lavoro) return;
-    await uno(async () => { if (pdf !== d) return; const pg = await d.getPage(k), an = await Motore.pagina(pg, .12, () => null); if (b.fatte[k] || completa(an, b)) { b.fatte[k] = 1; mancano += an.par.filter(p => p.serve && !b.tm[p.src]).length; } if (k !== n) pg.cleanup(); }).catch(() => { });
+    await uno(async () => { if (pdf !== d) return; const pg = await d.getPage(k), an = await Motore.pagina(pg, .12, () => null); if (b.fatte[k] || completa(an, b)) { b.fatte[k] = 1; mancano += an.par.filter(p => p.serve && !gia(b, p.src)).length; } if (k !== n) pg.cleanup(); }).catch(() => { });
   }
-  b.contato = 8; if (mancano && !b.corso) b.corso = [1, d.numPages, false];
+  b.contato = 9; if (mancano && !b.corso) b.corso = [1, d.numPages, false];
   if (libro !== b) return; salva();
   if (mancano && !lavoro) { dico(`${mancano} testi vanno rifatti per rimettere le icone al posto giusto. Tutto il resto resta com’è: premi Riprendi.`); $('riprendi').hidden = false; }
 }
-const completa = (an, b) => { const s = an.par.filter(p => p.serve), f = s.filter(p => b.tm[p.src] || b.tm[p.src0]).length; return f > 0 && f >= s.length * .8; };
+const completa = (an, b) => { const s = an.par.filter(p => p.serve), f = s.filter(p => gia(b, p.src) || b.tm[p.src0]).length; return f > 0 && f >= s.length * .8; };
 // Miniatura della prima pagina per lo scaffale
 async function copertina(d, b) {
   if (b.cop) return;
@@ -244,7 +253,7 @@ async function mostra() {
     const an = await Motore.pagina(pg, sc, tm, a, b);
     if (io !== disegno) return;
     for (const [id, c] of [['cEn', a], ['cIt', b]]) { const t = $(id); t.width = c.width; t.height = c.height; t.getContext('2d').drawImage(c, 0, 0); }
-    const da = an.par.filter(p => p.serve), fatti = da.filter(p => libro.tm[p.src] || libro.tm[p.src0]).length;
+    const da = an.par.filter(p => p.serve), fatti = da.filter(p => gia(libro, p.src) || libro.tm[p.src0]).length;
     $('notaIt').textContent = an.vuota ? (window.OCR ? libro.ocr[mia] ? 'Qui non c’è testo leggibile' : 'Pagina scansionata: premi Traduci e prima leggo il testo' : 'Questa pagina è un’immagine: non c’è testo da tradurre') : fatti ? 'Italiano: tocca un testo per correggerlo' : 'Italiano: pagina non ancora tradotta';
     $('tradPag').textContent = da.length && fatti === da.length ? 'Ritraduci questa pagina' : 'Traduci questa pagina'; $('tradPag').disabled = !(da.length || an.vuota && window.OCR) || !!lavoro;
     document.querySelectorAll('.zona').forEach(z => z.remove());
@@ -258,7 +267,7 @@ async function mostra() {
 }
 
 async function correggi(p) {
-  $('edEn').textContent = p.puro; $('edIt').value = libro.tm[p.src] || libro.tm[p.src0] || p.src; $('edNota').hidden = !/<\d|\{\d/.test(p.src);
+  $('edEn').textContent = p.puro; $('edIt').value = gia(libro, p.src) || libro.tm[p.src0] || p.src; $('edNota').hidden = !/<\d|\{\d/.test(p.src);
   const r = await chiedi($('dEd')); if (r === 'no') return;
   libro.tm[p.src] = r === 'en' ? p.src : $('edIt').value.trim() || p.src; salva(); online(libro, [[p.src, libro.tm[p.src]]]); mostra();
 }
@@ -274,6 +283,7 @@ Regole:
 - Il testo torna nello stesso spazio: scegli formulazioni compatte, senza togliere contenuto. Titoli e celle di tabella devono essere brevi.
 - I marcatori <1>…</1>, <2>…</2> indicano grassetti, corsivi o colori: mantienili attorno alle parole corrispondenti, con gli stessi numeri.
 - I segni {1}, {2}… sono icone disegnate dentro la frase: riportali tutti, una volta sola ciascuno, accanto alle parole a cui si riferiscono. Non spiegarli e non tradurli.
+- Le etichette e le abbreviazioni di tre o quattro lettere (Buy, War, Rank) stanno in riquadri piccolissimi: rendile con parole o abbreviazioni altrettanto corte (Compra, Gue, Grado). Le lettere «ll», «lll», «lV», «l» dopo «Rank» sono numeri romani: scrivi II, III, IV, I.
 - Un paragrafo può iniziare o finire a metà frase perché continua nella colonna o pagina dopo: traducilo in modo che la lettura di seguito fili.
 - Lascia identici simboli, codici, indirizzi web, e nomi propri senza traduzione italiana consolidata.
 - Non usare la maiuscola a ogni parola nei titoli, salvo i termini di gioco che la richiedono.
@@ -300,7 +310,7 @@ async function traduci(da, al, rifai) {
       try { an = await uno(async () => { const pg = await pdf.getPage(k); let r = await Motore.pagina(pg, .2, tm); if (r.vuota && window.OCR && !L.libro.ocr[k]) { dico(`Leggo la scansione della pagina ${k}…`, { p: Math.max(.03, fatte / tot), f: 1 }); L.libro.ocr[k] = await window.OCR(pg); r = await Motore.pagina(pg, .2, tm); } if (k !== n) pg.cleanup(); return r; }); } catch (e) { console.error(e); saltate++; fatte++; continue; }
       if (an.vuota) vuote++;
       P.pag.push(k); P.an[k] = { par: an.par.map(p => ({ serve: p.serve, src: p.src, src0: p.src0 })) };
-      for (const p of an.par) if (p.serve && (rifai || !L.libro.tm[p.src]) && !inCorso.has(p.src)) { inCorso.add(p.src); const id = `${k}.${p.n}`; P.v[id] = p.src; P.src[id] = p.src; q += p.src.length; }
+      for (const p of an.par) if (p.serve && (rifai || !gia(L.libro, p.src)) && !inCorso.has(p.src)) { inCorso.add(p.src); const id = `${k}.${p.n}`; P.v[id] = p.src; P.src[id] = p.src; q += p.src.length; }
     }
     return P;
   }
