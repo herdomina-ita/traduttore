@@ -1,5 +1,5 @@
 {
-const REV = 8; // numero di revisione mostrato nell'app: aumenta a ogni aggiornamento
+const REV = 9; // numero di revisione mostrato nell'app: aumenta a ogni aggiornamento
 const $ = i => document.getElementById(i);
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 const SITO = window.SITO; // versione su GitHub: Gemini, OCR e file locali
@@ -81,13 +81,23 @@ const salva = async () => {
   if (!await idb('libri', 'readwrite', s => s.put({ ...b, quando: Date.now() })) && !avvisato && !(await nuvolaP)) { avvisato = true; $('avviso').hidden = false; }
 };
 /* ---------- salvataggio online (nella versione dentro Claude): ogni gruppo di pagine tradotte parte subito ---------- */
+const beniP = SITO ? Promise.resolve(null) : usa('assets');
 const nuvolaP = SITO ? Promise.resolve(null) : (async () => {
   const [db, user] = await Promise.all([usa('db'), usa('user')]); const io = db && user && await user.id().catch(() => null); if (!io) return null;
   const C = db.collection('data/users/' + io); let n = 0;
   return {
     metti: async (id, coppie, pagine) => { for (let i = 0; i < coppie.length || !i; i += 150) { const d = { libro: id, q: Date.now() + n++ / 1000, v: JSON.stringify(coppie.slice(i, i + 150)), p: i ? [] : pagine }; for (let g = 0; g < 3; g++) try { await C.doc().set(d); break; } catch (e) { if (g === 2) throw e; await new Promise(r => setTimeout(r, 1500 * (g + 1))); } } },
     leggi: async id => (await C.where('libro', '==', id).limit(1000).get()).docs.map(d => d.data()).sort((x, y) => x.q - y.q),
-    togli: async id => { for (const d of (await C.where('libro', '==', id).limit(1000).get()).docs) await C.doc(d.id).delete(); },
+    pdf: async (id, nome, blob) => {
+      const A = await beniP; if (!A || blob.size > 31e6) return false;
+      const f = await A.upload(blob, { type: 'application/pdf' }), vecchi = (await C.where('pdfDi', '==', id).get()).docs;
+      await C.doc().set({ pdfDi: id, nome, file: f.id, peso: f.sizeBytes, q: Date.now() });
+      for (const d of vecchi) { const v = d.data().file; await C.doc(d.id).delete(); await A.delete(v).catch(() => { }); }
+      return true;
+    },
+    pronti: async () => (await C.where('pdfDi', '>', '').limit(100).get()).docs.map(d => d.data()),
+    togli: async id => {
+      for (const d of (await C.where('pdfDi', '==', id).get()).docs) { const v = d.data().file; await C.doc(d.id).delete(); await (await beniP)?.delete(v).catch(() => { }); } for (const d of (await C.where('libro', '==', id).limit(1000).get()).docs) await C.doc(d.id).delete(); },
   };
 })().catch(e => { console.error(e); return null; });
 const online = async (b, coppie, pagine = []) => { const c = await nuvolaP; if (c && (coppie.length || pagine.length)) await c.metti(b.id, coppie, pagine).catch(e => console.error('salvataggio online', e)); };
@@ -111,7 +121,18 @@ function conferma(t, p, si) { $('siT').textContent = t; $('siP').textContent = p
 
 async function elenco() {
   const v = (await idb('libri', 'readonly', s => s.getAll())) || [];
-  $('nessuno').hidden = v.length > 0; $('libri').textContent = '';
+  $('nessuno').hidden = v.length > 0; $('libri').textContent = ''; const giro = elenco.g = (elenco.g || 0) + 1;
+  // PDF già pronti e salvati online: si scaricano da qualsiasi dispositivo
+  nuvolaP.then(c => c?.pronti()).then(P => {
+    if (giro !== elenco.g) return;
+    for (const p of P || []) {
+      const t = document.createElement('button'); t.className = 'p'; t.textContent = `Scarica PDF (${Math.max(1, Math.round(p.peso / 1e6))} MB)`;
+      t.onclick = async () => { t.disabled = true; $('erroreCasa').textContent = ''; try { const b = await (await fetch('/_blob/' + p.file)).blob(); await (await downP).save({ filename: p.nome, data: b }); } catch (e) { if (e?.code !== 'declined') { console.error(e); $('erroreCasa').textContent = 'Non riesco a scaricare il PDF: riprova tra poco.'; } } t.disabled = false; };
+      let li = [...$('libri').children].find(l => l.dataset.id === p.pdfDi);
+      if (!li) { li = document.createElement('li'); li.dataset.id = p.pdfDi; const c = document.createElement('div'), b = document.createElement('b'), s = document.createElement('small'), z = document.createElement('div'); c.className = 'corpo'; b.textContent = p.nome.replace(/( - italiano)?\.pdf$/, ''); s.textContent = 'PDF tradotto, creato su un altro dispositivo'; c.append(b, s, z); li.append(c); $('libri').append(li); $('nessuno').hidden = true; }
+      li.querySelector('.corpo div:last-child').append(t);
+    }
+  }).catch(e => console.error(e));
   for (const b of v.sort((a, c) => c.quando - a.quando)) {
     const crea = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x) e.textContent = x; return e; };
     const li = crea('li'), cop = crea('div', 'cover'), corpo = crea('div', 'corpo'), k = Object.keys(b.fatte).length, tacca = crea('div', 'tacca'), i = crea('i'), piede = crea('div'), a = crea('button', 'oro', 'Apri'), x = crea('button', '', 'Elimina');
@@ -120,31 +141,52 @@ async function elenco() {
     corpo.append(crea('b', '', b.nome), crea('small', '', `${k} ${k === 1 ? 'pagina tradotta' : 'pagine tradotte'} su ${b.pagine}`), tacca, piede);
     a.onclick = async () => { const d = await idb('pdf', 'readonly', s => s.get(b.id)); if (d) apri(d, b.nome); else $('erroreCasa').textContent = 'Il PDF non è più in memoria: ricaricalo, la traduzione è ancora salvata.'; };
     x.onclick = async () => { if (await conferma('Eliminare il regolamento?', `«${b.nome}» e la sua traduzione spariscono da qui e dal salvataggio online. Non si può annullare.`, 'Elimina')) { await idb('libri', 'readwrite', s => s.delete(b.id)); await idb('pdf', 'readwrite', s => s.delete(b.id)); (await nuvolaP)?.togli(b.id).catch(console.error); elenco(); } };
-    li.append(cop, corpo); $('libri').append(li);
+    li.dataset.id = b.id; li.append(cop, corpo); $('libri').append(li);
   }
 }
 
+let aperture = 0;
+function pulisci(testo) { // toglie dallo schermo le pagine del manuale di prima
+  disegno++; document.querySelectorAll('.zona').forEach(z => z.remove());
+  for (const i of ['cEn', 'cIt']) { const c = $(i); c.width = 600; c.height = 800; const x = c.getContext('2d'); x.fillStyle = '#f4eee2'; x.fillRect(0, 0, 600, 800); }
+  $('notaIt').textContent = testo; $('tradPag').disabled = true;
+}
 async function apri(buf, nome, pag = 1, riprendi = false) {
-  $('erroreCasa').textContent = 'Apro il manuale…';
+  const io = ++aperture, vecchia = () => io !== aperture;
+  if (lavoro) lavoro.ctl.abort();
+  $('erroreCasa').textContent = ''; $('casa').hidden = true; $('banco').hidden = false; $('nome').textContent = nome; $('tot').textContent = ''; scrollTo(0, 0);
+  mostraVista(); pulisci('Apro il manuale…'); dico('Apro il manuale…');
+  const prima = pdf; pdf = null; libro = null; coda = Promise.resolve(); // coda nuova: i lavori del manuale di prima non bloccano questo
   try {
-    bytes = new Uint8Array(buf);
-    const h = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), id = [...h.slice(0, 12)].map(b => b.toString(16).padStart(2, '0')).join('');
-    if (pdf) pdf.destroy(); Motore.reset();
-    pdf = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false,
+    if (prima) prima.destroy().catch(() => { }); Motore.reset();
+    const B = new Uint8Array(buf), h = new Uint8Array(await crypto.subtle.digest('SHA-256', B)), id = [...h.slice(0, 12)].map(b => b.toString(16).padStart(2, '0')).join('');
+    const d = await pdfjsLib.getDocument({ data: B.slice(), isEvalSupported: false,
       // immagini e tele in memoria normale, non nella scheda grafica: nei manuali lunghi quella si esauriva e gli sfondi sparivano
       isOffscreenCanvasSupported: false, canvasFactory: TELE, ...(SITO ? { standardFontDataUrl: new URL('lib/standard_fonts/', document.baseURI).href } : {}) }).promise;
-    libro = (await idb('libri', 'readonly', s => s.get(id))) || null;
-    if (!libro?.id) { libro = { id, nome, pagine: pdf.numPages, tm: {}, fatte: {}, tipo: '5e', gloss: GLOSS['5e'], metri: true }; idb('pdf', 'readwrite', s => s.put(bytes.slice().buffer, id)); }
-    else if (!(await idb('pdf', 'readonly', s => s.getKey(id)))?.length) idb('pdf', 'readwrite', s => s.put(bytes.slice().buffer, id));
+    if (vecchia()) { d.destroy(); return; }
+    let l = await idb('libri', 'readonly', s => s.get(id));
+    if (!l?.id) { l = { id, nome, pagine: d.numPages, tm: {}, fatte: {}, tipo: '5e', gloss: GLOSS['5e'], metri: true }; idb('pdf', 'readwrite', s => s.put(B.slice().buffer, id)); }
+    else if (!(await idb('pdf', 'readonly', s => s.getKey(id)))?.length) idb('pdf', 'readwrite', s => s.put(B.slice().buffer, id));
+    l.ocr ||= {};
     // unisce quello che è salvato online: se il dispositivo ha perso qualcosa, torna
-    const D = await Promise.race([nuvolaP.then(c => c?.leggi(id)), new Promise(r => setTimeout(r, 12000))]).catch(e => console.error(e));
-    for (const d of D || []) { for (const [k, v] of JSON.parse(d.v)) libro.tm[k] = v; for (const p of d.p || []) libro.fatte[p] = 1; }
-    if (D && !D.length && Object.keys(libro.tm).length) online(libro, Object.entries(libro.tm), Object.keys(libro.fatte).map(Number));
-    libro.ocr ||= {}; Motore.usaScansioni(libro.ocr); salva();
-  } catch (e) { $('erroreCasa').textContent = e?.name === 'PasswordException' ? 'Il PDF è protetto da password: togli la protezione e ricaricalo.' : 'Non riesco ad aprire questo file. Controlla che sia un PDF integro.'; return; }
-  $('erroreCasa').textContent = ''; $('casa').hidden = true; $('banco').hidden = false; $('nome').textContent = nome; dico('');
-  $('tot').textContent = `di ${pdf.numPages}`; for (const i of ['num', 'da', 'al']) $(i).max = pdf.numPages; $('da').value = 1; $('al').value = Math.min(pdf.numPages, 10);
-  scrollTo(0, 0); await Motore.pronto(); vai(pag); copertina(pdf, libro); raccolta = campiona(pdf); raccolta.then(() => riconta(pdf, libro));
+    const unisci = async () => {
+      const D = await (await nuvolaP)?.leggi(id); if (!D) return 0; let nuove = 0;
+      for (const r of D) { for (const [k, v] of JSON.parse(r.v)) { if (l.tm[k] !== v) nuove++; l.tm[k] = v; } for (const p of r.p || []) l.fatte[p] = 1; }
+      if (!D.length && Object.keys(l.tm).length) online(l, Object.entries(l.tm), Object.keys(l.fatte).map(Number));
+      return nuove;
+    };
+    if (Object.keys(l.tm).length) unisci().then(x => { if (x && libro === l) { salva(); mostra(); } }).catch(e => console.error(e));
+    else await Promise.race([unisci(), new Promise(r => setTimeout(r, 12000))]).catch(e => console.error(e));
+    if (vecchia()) { d.destroy(); return; }
+    bytes = B; pdf = d; libro = l; Motore.usaScansioni(l.ocr); salva();
+  } catch (e) {
+    if (vecchia()) return; console.error(e);
+    $('banco').hidden = true; $('casa').hidden = false; elenco();
+    $('erroreCasa').textContent = e?.name === 'PasswordException' ? 'Il PDF è protetto da password: togli la protezione e ricaricalo.' : 'Non riesco ad aprire questo file. Controlla che sia un PDF integro.'; return;
+  }
+  dico(''); $('tot').textContent = `di ${pdf.numPages}`; for (const i of ['num', 'da', 'al']) $(i).max = pdf.numPages; $('da').value = 1; $('al').value = Math.min(pdf.numPages, 10);
+  await Motore.pronto(); if (vecchia()) return;
+  vai(pag); copertina(pdf, libro); { const d = pdf, l = libro; raccolta = campiona(d); raccolta.then(() => pdf === d && riconta(d, l)); }
   if (libro.corso) { if (riprendi) traduci(...libro.corso); else { dico(`La traduzione delle pagine ${libro.corso[0]}-${libro.corso[1]} si era interrotta. Quello che era già fatto è salvato.`); $('riprendi').hidden = false; } }
 }
 // Ricontrolla quali pagine sono davvero tradotte, guardando i testi e non il contatore
@@ -171,11 +213,11 @@ async function campiona(d) {
   if (pdf === d && libro && Object.keys(libro.tm).length) mostra();
 }
 
-function vai(k) { n = Math.max(1, Math.min(pdf.numPages, k | 0 || 1)); $('num').value = n; mostra(); }
+function vai(k) { if (!pdf) return; n = Math.max(1, Math.min(pdf.numPages, k | 0 || 1)); $('num').value = n; mostra(); }
 function mostraVista() { document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === vista)); $('tavolo').dataset.v = vista; $('lEn').hidden = vista === 'it'; $('lIt').hidden = vista === 'en'; }
 
 async function mostra() {
-  mostraVista(); const io = ++disegno, mia = n;
+  mostraVista(); if (!pdf) return; const io = ++disegno, mia = n;
   $('prec').disabled = n === 1; $('succ').disabled = n === pdf.numPages;
   await uno(async () => {
     if (io !== disegno) return;
@@ -344,7 +386,10 @@ async function esporta() {
     else if (!fatte) dico('Non c’è ancora nessuna pagina tradotta da scaricare.', { e: 1 });
     else {
       out.setTitle(libro.nome + ' (italiano)'); dico('Salvo il file…');
-      await down.save({ filename: libro.nome.replace(/[^\p{L}\p{N} ._-]/gu, '') + (quante < pdf.numPages ? ` - italiano ${p0}-${p1}.pdf` : ' - italiano.pdf'), data: new Blob([await out.save()], { type: 'application/pdf' }) }); dico(dubbie.length ? `PDF pronto. Ricontrolla queste pagine: ${dubbie.slice(0, 30).join(', ')}.` : 'PDF pronto: tutte le pagine controllate con l’originale.');
+      const nomeFile = libro.nome.replace(/[^\p{L}\p{N} ._-]/gu, '') + (quante < pdf.numPages ? ` - italiano ${p0}-${p1}.pdf` : ' - italiano.pdf'), blob = new Blob([await out.save()], { type: 'application/pdf' });
+      let su = false; if (quante === pdf.numPages && !solo) { dico('Salvo il PDF online, così lo trovi anche dal telefono…'); su = await (await nuvolaP)?.pdf(libro.id, nomeFile, blob).catch(e => { console.error(e); return false; }); }
+      dico(su ? 'PDF salvato online: lo trovi anche nella pagina iniziale. Conferma per scaricarlo qui.' : 'Salvo il file…');
+      await down.save({ filename: nomeFile, data: blob }); dico(dubbie.length ? `PDF pronto. Ricontrolla queste pagine: ${dubbie.slice(0, 30).join(', ')}.` : 'PDF pronto: tutte le pagine controllate con l’originale.');
     }
   } catch (e) { console.error(e); dico(e?.code === 'declined' ? 'Salvataggio annullato.' : 'Non sono riuscito a creare il PDF. Prova con «Solo le pagine tradotte» o con la qualità leggera.', { e: e?.code !== 'declined' }); }
   lavoro = null; $('scarica').disabled = $('tradInt').disabled = false; mostra();
@@ -356,7 +401,7 @@ $('file').onchange = e => { prendi(e.target.files[0]); e.target.value = ''; };
 addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('su'); });
 addEventListener('dragleave', () => $('drop').classList.remove('su'));
 addEventListener('drop', e => { e.preventDefault(); $('drop').classList.remove('su'); const f = e.dataTransfer.files[0]; if (lavoro || !f) return; if (/\.json$/i.test(f.name) && !$('banco').hidden) ripristina(f); else prendi(f); });
-$('indietro').onclick = () => { lavoro?.ctl.abort(); salva(); $('banco').hidden = true; $('casa').hidden = false; elenco(); };
+$('indietro').onclick = () => { aperture++; lavoro?.ctl.abort(); salva(); $('banco').hidden = true; $('casa').hidden = false; elenco(); };
 $('prec').onclick = () => vai(n - 1); $('succ').onclick = () => vai(n + 1); $('num').onchange = e => vai(e.target.value);
 document.querySelectorAll('.seg button').forEach(b => b.onclick = () => { vista = b.dataset.v; mostra(); });
 addEventListener('keydown', e => { if (!pdf || $('banco').hidden || document.querySelector('dialog[open]') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; if (e.key === 'ArrowLeft' && n > 1) vai(n - 1); if (e.key === 'ArrowRight' && n < pdf.numPages) vai(n + 1); });
