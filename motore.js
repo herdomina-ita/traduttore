@@ -2,7 +2,7 @@
 const Motore = (() => {
   const OPS = pdfjsLib.OPS, T = pdfjsLib.Util.transform;
   const fonts = new Map(); // font del documento: glifi visti finora
-  const FONT_WEB = ['EB Garamond', 'Source Sans 3', 'Barlow Condensed'];
+  const FONT_WEB = ['EB Garamond', 'Source Sans 3', 'Barlow Condensed', 'Cabin Condensed', 'Pirata One'];
   const mctx = document.createElement('canvas').getContext('2d');
   const reset = () => fonts.clear();
   const pronto = () => Promise.all(FONT_WEB.flatMap(f => ['', 'bold ', 'italic ', 'italic bold '].map(s => document.fonts.load(`${s}20px "${f}"`).catch(() => 0))));
@@ -23,7 +23,8 @@ const Motore = (() => {
     const cond = /cond|narrow|compress/i.test(n);
     const bold = /bold|black|heavy|demi/i.test(n) || !!o.bold, ital = /ital|obli/i.test(n) || !!o.italic;
     f = { o, name, g: new Map(), fm: (o.fontMatrix || [0.001])[0], t3: !!o.isType3Font, incorporato: !o.missingFile && !o.isType3Font && !!o.loadedName, bold, ital,
-      css: `${ital ? 'italic ' : ''}${bold ? 'bold ' : ''}`, fam: `"${cond ? FONT_WEB[2] : sans ? FONT_WEB[1] : FONT_WEB[0]}", ${sans || cond ? 'sans-serif' : 'serif'}` };
+      css: `${ital ? 'italic ' : ''}${bold ? 'bold ' : ''}`, anonimo: !n || /(^|\+)(CIDFont|F\d+|TT\d+|T\d+_?\d*|C\d+_?\d*|Font\d*)$/i.test(n),
+      fam: `"${/cabin/i.test(n) ? FONT_WEB[3] : cond ? FONT_WEB[2] : sans ? FONT_WEB[1] : FONT_WEB[0]}", ${sans || cond ? 'sans-serif' : 'serif'}` };
     f.natCss = `${o.italic ? 'italic ' : ''}${o.black ? '900 ' : o.bold ? 'bold ' : ''}`;
     fonts.set(name, f);
     return f;
@@ -31,6 +32,7 @@ const Motore = (() => {
 
   // Percorre le istruzioni di disegno e ricava ogni lettera con la sua posizione sulla pagina (punti, y verso il basso)
   const PITTURA = new Set([OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke, OPS.stroke, OPS.closeStroke, OPS.closeFillStroke, OPS.closeEOFillStroke]);
+  const TRATTI = new Set([OPS.fillStroke, OPS.eoFillStroke, OPS.stroke, OPS.closeStroke, OPS.closeFillStroke, OPS.closeEOFillStroke]);
   const IMMAGINI = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject, OPS.paintSolidColorImageMask]);
   const interseca = (a, b) => !b ? a : [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])];
   function riquadro(m, b) { const X = [], Y = []; for (const x of [b[0], b[2]]) for (const y of [b[1], b[3]]) { X.push(m[0] * x + m[2] * y + m[4]); Y.push(m[1] * x + m[3] * y + m[5]); } return [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)]; }
@@ -45,7 +47,7 @@ const Motore = (() => {
   }
   function lettere(page, op) {
     const out = [], stack = [], figure = out.figure = []; let via = null, masc = 0; const gruppi = [];
-    const figura = (b, k, tipo) => { b = interseca(b, s.clip); const w = b[2] - b[0], h = b[3] - b[1]; if (!masc && w > 0 && h > 0 && w < 90 && h < 60) figure.push({ b, k, tipo }); };
+    const figura = (b, k, tipo) => { b = interseca(b, s.clip); const w = b[2] - b[0], h = b[3] - b[1]; if (!masc && w > 0 && h > 0 && (w < 90 || tipo === 'via') && h < 60) figure.push({ b, k, tipo, ...(w >= 90 ? { largo: 1 } : {}), ...(tipo === 'via' ? { tr: TRATTI.has(op.fnArray[k]) ? { c: s.cs1 || '#000000', w: (s.lw ?? 1) * Math.sqrt(Math.abs(s.m[0] * s.m[3] - s.m[1] * s.m[2])) } : { c: s.c, pieno: 1 } } : {}) }); };
     let s = { m: page.getViewport({ scale: 1 }).transform, f: null, fs: 0, lead: 0, cs: 0, ws: 0, hs: 1, rise: 0, mode: 0, c: '#000000', tm: [1, 0, 0, 1, 0, 0], x: 0, y: 0, lx: 0, ly: 0 };
     const push = () => stack.push({ ...s }), pop = () => { if (stack.length) s = stack.pop(); };
     const move = (x, y) => { s.x = s.lx += x; s.y = s.ly += y; };
@@ -79,6 +81,8 @@ const Motore = (() => {
         case OPS.setTextRenderingMode: s.mode = a[0]; break;
         case OPS.setFillRGBColor: s.c = pdfjsLib.Util.makeHexColor(a[0], a[1], a[2]); break;
         case OPS.setFillColorN: s.c = null; break;
+        case OPS.setStrokeRGBColor: s.cs1 = pdfjsLib.Util.makeHexColor(a[0], a[1], a[2]); break;
+        case OPS.setLineWidth: s.lw = a[0]; break;
         case OPS.showText: {
           if (s.f?.t3 && s.fs) { // caratteri disegnati (tipo 3): spesso sono icone
             const M = T(s.m, s.tm), fs = Math.abs(s.fs); let x = 0;
@@ -109,7 +113,32 @@ const Motore = (() => {
           else if (PITTURA.has(fn)) { if (via) figura(via, k, 'via'); via = null; }
       }
     });
+    contorni(out);
     return out;
+  }
+  // Bordi e ombre delle lettere disegnati come tracciati a parte (tipico dei PDF «stampati su file»): appartengono alla lettera, non sono icone
+  function contorni(out) {
+    const righe = new Map(), P = 12, bordo = (g, t) => { if (!t.pieno) g.bordo = t; else if (t.c && t.c !== g.c) g.bordo = { c: t.c, w: .12 * g.fs }; };
+    for (const g of out) if (!bianco(g.u)) for (let r = Math.floor((g.y - g.fs) / P); r <= Math.floor((g.y + .4 * g.fs) / P); r++) { let v = righe.get(r); if (!v) righe.set(r, v = []); v.push(g); }
+    out.figure = out.figure.filter(q => {
+      if (q.tipo !== 'via') return true;
+      const [x0, y0, x1, y1] = q.b, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2; let m = null, md = 1e9;
+      for (const g of righe.get(Math.floor(cy / P)) || []) {
+        const t = .13 * g.fs + .3; if (x0 < g.x - t || x1 > g.x + g.w + t || y0 < g.y - .95 * g.fs || y1 > g.y + .38 * g.fs) continue;
+        const d = Math.abs(cx - g.x - g.w / 2); if (d < md) { md = d; m = g; }
+      }
+      if (!m && y1 - y0 > .35 * ((righe.get(Math.floor(cy / P)) || [])[0]?.fs || 1e9)) { // un solo tracciato per più lettere o per una parola
+        const v = (righe.get(Math.floor(cy / P)) || []).filter(g => y0 > g.y - .95 * g.fs && y1 < g.y + .38 * g.fs && y1 - y0 > .35 * g.fs && g.x + g.w > x0 + .1 * g.fs && g.x < x1 - .1 * g.fs).sort((a, b) => a.x - b.x);
+        const t = v.length && .13 * v[0].fs + .3, u = v.at(-1);
+        if (v.length > 1 && x0 > v[0].x - t && x1 < u.x + u.w + t && v.every((g, i) => !i || g.x - v[i - 1].x - v[i - 1].w < 1.2 * g.fs)) { for (const g of v) bordo(g, q.tr); m = v[0]; }
+      }
+      if (!m && y1 - y0 < 1.6 && x1 - x0 > 5) { // sottolineatura di una parola: segue la parola, non resta sotto la traduzione
+        const v = [...(righe.get(Math.floor(cy / P)) || [])].filter(g => cy > g.y + .02 * g.fs && cy < g.y + .32 * g.fs && g.x + g.w / 2 > x0 && g.x + g.w / 2 < x1).sort((a, b) => a.x - b.x), t = v.length && .35 * v[0].fs;
+        if (v.length > 1 && Math.abs(v[0].x - x0) < t && Math.abs(v.at(-1).x + v.at(-1).w - x1) < t && v.every((g, i) => !i || g.x - v[i - 1].x - v[i - 1].w < 1.2 * g.fs)) { (v[0].cont ||= []).push(q); return false; }
+      }
+      if (!m) return true;
+      (m.cont ||= []).push(q); if (!m.bordo || !q.tr.pieno) bordo(m, q.tr); return false;
+    }).filter(q => !q.largo);
   }
 
   // righe lette dall'OCR [testo, x, y, largo, alto] trasformate in lettere «invisibili» sopra l'immagine
@@ -161,7 +190,7 @@ const Motore = (() => {
     pezzi.sort((a, b) => a.x0 - b.x0);
     for (const q of pezzi) {
       const l = !q.guida && L.find(l => !l.guida && Math.abs(l.y - q.y) < .2 * q.fs && q.x0 - l.x1 > -.3 * q.fs && q.x0 - l.x1 < .85 * q.fs && q.fs / l.fs < 2 && l.fs / q.fs < 2);
-      if (l) { q.g[0].pre = q.x0 - l.x1 > .15 * q.fs; l.g.push(...q.g); unione(l); if (q.g.length > l.g.length / 2) l.fs = q.fs; } else L.push(q);
+      if (l) { q.g[0].pre = q.x0 - l.x1 > .15 * q.fs || !!l.g.at(-1).ic?.f.some(z => z.tipo === 'img') && q.x0 - l.x1 > -.05 * q.fs && /[\p{L}\p{N}(]/u.test(q.g[0].u); l.g.push(...q.g); unione(l); if (q.g.length > l.g.length / 2) l.fs = q.fs; } else L.push(q);
     }
     for (let i = L.length; i--;) if (L[i].g.every(g => g.ic)) L.splice(i, 1);
     L.push(...(ico.ferme || []));
@@ -182,15 +211,33 @@ const Motore = (() => {
   function icone(pezzi, fig) {
     const T0 = pezzi.filter(q => !q.guida); if (!T0.length || !fig?.length || fig.length > 6000) return [];
     const S = [...fig].sort((a, b) => a.b[0] - b.b[0]), G = []; let vivi = [];
+    // due immagini già grandi come icone, una sotto l'altra, stanno su due righe diverse: non vanno unite
+    const alta = b => b[3] - b[1] >= 6 && b[2] - b[0] >= 5, sopraSotto = (g, f) => f.tipo === 'img' && g.f.every(q => q.tipo === 'img') && alta(g.b) && alta(f.b) && Math.min(g.b[3], f.b[3]) - Math.max(g.b[1], f.b[1]) < .3 * Math.min(g.b[3] - g.b[1], f.b[3] - f.b[1]);
     for (const f of S) {
       vivi = vivi.filter(g => g.b[2] > f.b[0] - 2.2);
-      const t = vivi.filter(g => g.b[0] < f.b[2] + 2.2 && g.b[1] < f.b[3] + 1.6 && g.b[3] > f.b[1] - 1.6), n = { b: [...f.b], f: [f] };
+      const t = vivi.filter(g => g.b[0] < f.b[2] + 2.2 && g.b[1] < f.b[3] + 1.6 && g.b[3] > f.b[1] - 1.6 && !sopraSotto(g, f)), n = { b: [...f.b], f: [f] };
       for (const g of t) { n.f.push(...g.f); n.b = [Math.min(n.b[0], g.b[0]), Math.min(n.b[1], g.b[1]), Math.max(n.b[2], g.b[2]), Math.max(n.b[3], g.b[3])]; G.splice(G.indexOf(g), 1); }
       vivi = vivi.filter(g => !t.includes(g)); vivi.push(n); G.push(n);
     }
+    // icone spezzate in riquadri che si toccano (anche fra una riga e l'altra): si ritaglia, riga per riga, lo spazio lasciato libero dalle lettere
+    for (const g of [...G]) {
+      if (g.f.length < 2 || !g.f.every(f => f.tipo === 'img')) continue;
+      const [gx0, gy0, gx1, gy1] = g.b, V = T0.filter(q => q.y - .33 * q.fs > gy0 && q.y - .33 * q.fs < gy1 && q.x1 > gx0 - 3 * q.fs && q.x0 < gx1 + 3 * q.fs); if (!V.length) continue;
+      const fs = mediana(V.map(q => q.fs)); if (gx1 - gx0 < 3.4 * fs && gy1 - gy0 < 1.7 * fs && !V.some(q => q.g.some(l => l.x + l.w / 2 > gx0 && l.x + l.w / 2 < gx1))) continue;
+      const Y = []; for (const q of V.sort((a, b) => a.y - b.y)) if (!Y.length || q.y - Y.at(-1) > .4 * fs) Y.push(q.y);
+      const parti = [];
+      Y.forEach((y, i) => {
+        const c = y - .33 * fs, su = Math.max(gy0, i ? (c + Y[i - 1] - .33 * fs) / 2 : c - .8 * fs), giu = Math.min(gy1, i < Y.length - 1 ? (c + Y[i + 1] - .33 * fs) / 2 : c + .8 * fs);
+        const occ = V.filter(q => Math.abs(q.y - y) < .4 * fs).flatMap(q => q.g).map(l => [l.x - .02 * fs, l.x + l.w + .02 * fs]).sort((a, b) => a[0] - b[0]);
+        let I = []; for (const f of g.f.filter(f => f.b[1] < c + .2 * fs && f.b[3] > c - .2 * fs).sort((a, b) => a.b[0] - b.b[0])) { const u = I.at(-1); if (u && f.b[0] - u[1] < .6) u[1] = Math.max(u[1], f.b[2]); else I.push([f.b[0], f.b[2]]); }
+        for (const [a, b] of occ) I = I.flatMap(([p, q]) => b <= p || a >= q ? [[p, q]] : [[p, a], [b, q]].filter(([u, v]) => v - u > .3 * fs));
+        for (const [a, b] of I) if (b - a > .3 * fs) parti.push({ b: [a, su, b, giu], f: g.f, comp: g });
+      });
+      if (parti.length) { g.parti = parti; G.splice(G.indexOf(g), 1, ...parti); }
+    }
     const R = [];
     let cand = G.filter(g => g.b[3] - g.b[1] > 3 && !T0.some(q => q.y > g.b[1] && q.y - q.fs < g.b[3] && q.x1 > g.b[0] && q.x0 < g.b[2] && q.g.some(l => { const x = l.x + l.w / 2, y = l.y - .3 * l.fs; return x > g.b[0] && x < g.b[2] && y > g.b[1] && y < g.b[3]; })));
-    const lettera = (g, q, v) => ({ u: '\ue000', x: g.b[0], y: q.y, w: g.b[2] - g.b[0], adv: g.b[2] - g.b[0], fs: q.fs, f: v.f, c: v.c, k: 1, sk: 0, ls: 0, n: v.n, a: [{}], i: 0, ic: { b: g.b, ly: q.y, f: g.f } });
+    const lettera = (g, q, v) => ({ u: '\ue000', x: g.b[0], y: q.y, w: g.b[2] - g.b[0], adv: g.b[2] - g.b[0], fs: q.fs, f: v.f, c: v.c, k: 1, sk: 0, ls: 0, n: v.n, a: [{}], i: 0, ic: g.ic = { b: g.b, ly: q.y, f: g.f, comp: g.comp } });
     // icona in mezzo a una sequenza già unita: entra fra le due lettere che la circondano
     cand = cand.filter(g => {
       const [x0, y0, x1, y1] = g.b, h = y1 - y0, w = x1 - x0, cy = (y0 + y1) / 2;
@@ -238,6 +285,8 @@ const Motore = (() => {
         if (ov - gap * 9 > bo || !best) { best = b; bo = ov - gap * 9; }
       }
       const nuovo = f => { const b = { l: [l], x0: l.x0, x1: l.x1, fs: l.fs, frame: f, gap: 0 }; f.p.push(b); P.push(b); };
+      if (l.g.some(g => g.ic) && !/\p{L}{2}/u.test(l.t.replace(/\ue000/g, ' '))) { nuovo({ p: [] }); P.at(-1).chiuso = 1; if (best) best.chiuso = 1; continue; } // riga di sole icone e numeri: sta per conto suo
+      if (l.g[0].ic && testuali.some(q => q !== l && Math.abs(q.y - l.y) < .3 * l.fs && q.g[0].ic && Math.min(Math.abs(q.x0 - l.x1), Math.abs(l.x0 - q.x1)) < 8 * l.fs)) { nuovo({ p: [] }); P.at(-1).chiuso = 1; if (best) best.chiuso = 1; continue; } // voci affiancate, ognuna con la sua icona
       if (!best) { nuovo({ p: [] }); continue; }
       const p = best.l.at(-1), gap = l.y - p.y, puntato = PUNTO.test(best.l[0].t);
       const centrati = Math.abs((l.x0 + l.x1) - (p.x0 + p.x1)) < .7 * l.fs && Math.abs(l.x0 - p.x0) > .22 * l.fs;
@@ -246,6 +295,7 @@ const Motore = (() => {
       const forzato = p.x1 + .25 * l.fs + w1 < Math.max(p.col, best.x1) - .6 * l.fs;
       const rientro = l.x0 - p.x0 > .7 * l.fs && !p.rientroCap && !(puntato && best.l.length === 1);
       const spazio = best.lead ? gap > best.lead * 1.13 : gap > 1.62 * l.fs;
+      if (centrati && best.l.length === 1 && p.g.at(-1).ic && gap > 1.4 * l.fs && /^\p{Lu}/u.test(l.t)) { best.chiuso = 1; nuovo({ p: [] }); continue; }
       if (diversi && (spazio || forzato || centrati || best.l.length === 1)) { best.chiuso = 1; nuovo({ p: [] }); continue; }
       if (spazio || PUNTO.test(l.t) && (forzato || puntato || /[.:;]$/.test(p.t)) || (!centrati && (forzato || rientro))) {
         best.chiuso = 1; nuovo(spazio && best.l.length === 1 && gap > 1.5 * l.fs && !puntato ? { p: [] } : best.frame); P.at(-1).gap = gap; continue;
@@ -278,11 +328,16 @@ const Motore = (() => {
       f.al = 'left';
       const sotto = altri.filter(l => l.y > f.y1 && l.y < f.y1 + 5 * f.fs && Math.min(l.x1, f.x1) - Math.max(l.x0, f.x0) > .4 * (f.x1 - f.x0) && l.x1 - l.x0 > f.x1 - f.x0).sort((a, b) => a.y - b.y)[0];
       if (n > 1 && !ls.some(l => l.rientroCap) && varia(ls.map(l => l.x0)) > .8 * f.fs) {
-        if (varia(ls.map(mezzo)) < .5 * f.fs) f.al = 'center'; else if (varia(ls.map(l => l.x1)) < .3 * f.fs) f.al = 'right';
+        if (varia(ls.map(mezzo)) < .5 * f.fs || n > 1 && varia(ls.map(l => l.x0)) > 1.6 * f.fs && varia(ls.map(l => l.x1)) > 1.6 * f.fs && varia(ls.map(mezzo)) < .95 * f.fs) f.al = 'center'; else if (varia(ls.map(l => l.x1)) < .3 * f.fs) f.al = 'right';
       } else if (n > 1 && !ls.some(l => l.rientroCap) && Math.min(varia(ls.map(l => l.x0)), varia(ls.map(l => l.x1))) > .3 * f.fs && varia(ls.map(mezzo)) < .2 * f.fs) f.al = 'center';
       else if (n === 1 && !altri.some(l => Math.abs(l.y - f.y0) < .5 * f.fs)) {
         if (sotto && Math.abs(mezzo(sotto) - mezzo(ls[0])) < .5 * f.fs && f.x0 > sotto.x0 + 1.2 * f.fs) f.al = 'center';
         else if (Math.abs(mezzo(ls[0]) - vp.width / 2) < .4 * f.fs && f.x0 > pl + 2 * f.fs) f.al = 'center';
+      }
+      if (f.al === 'left' && singola && !PUNTO.test(ls[0].t)) { // riga sola centrata rispetto a quella sopra o sotto
+        const l = ls[0], v = altri.filter(q => Math.abs(q.y - l.y) > .8 * f.fs && Math.abs(q.y - l.y) < 5 * Math.max(f.fs, q.fs) && Math.abs(q.x0 - l.x0) > .8 * f.fs && Math.abs(mezzo(q) - mezzo(l)) < .3 * f.fs);
+        if (v.length && !altri.some(q => Math.abs(q.y - l.y) < 3 * f.fs && Math.abs(q.x0 - l.x0) < .25 * f.fs)) f.al = 'center';
+        else if (!v.length && f.x1 - f.x0 > 8 * f.fs && !altri.some(q => Math.abs(q.y - l.y) < 15 * f.fs && /\p{L}{2}/u.test(q.t || '') && (Math.abs(q.x0 - l.x0) < .3 * f.fs || Math.abs(q.y - l.y) < 4 * f.fs && q.x0 < l.x1 && q.x1 > l.x0))) f.al = 'center'; // frase isolata, non allineata a niente
       }
       if (f.al === 'left') { const pieni = f.p.flatMap(p => p.l.slice(0, -1)); if (pieni.length > 2 && pieni.filter(l => f.x1 - l.x1 < .35 * f.fs).length > .8 * pieni.length) f.al = 'justify'; }
       // spazio disponibile
@@ -291,10 +346,10 @@ const Motore = (() => {
       const w = f.x1 - f.x0; let X0 = f.x0, X1 = f.x1;
       if (singola) {
         const col = Math.max(sotto ? sotto.x1 : 0, ...ls.map(l => l.col));
-        if (f.al === 'center') { const m = mezzo(ls[0]), h = Math.max(w / 2, Math.min(dx - m, m - sx, sotto ? Math.max(w / 2, (sotto.x1 - sotto.x0) / 2) : w * .75, vp.width / 2 - 20)); X0 = m - h; X1 = m + h; }
+        if (f.al === 'center') { const m = mezzo(ls[0]), h = Math.max(w / 2, Math.min(dx - m, m - sx, sotto ? Math.max(w / 2, (sotto.x1 - sotto.x0) / 2) : w > 14 * f.fs ? w * .53 : w * .75, vp.width / 2 - 20)); X0 = m - h; X1 = m + h; }
         else X1 = Math.max(X1, Math.min(dx, Math.max(col, dx < 1e8 && dx - f.x1 < 1.5 * w + 4 * f.fs ? dx : Math.min(pr, f.x1 + Math.max(.35 * w, 3 * f.fs)))));
       } else if (f.al === 'left') X1 = Math.max(X1, Math.min(dx, Math.max(...ls.map(l => l.col))));
-      else if (f.al === 'center') { const h = Math.min(.06 * w, dx - X1, X0 - sx); if (h > 0) { X0 -= h; X1 += h; } }
+      else if (f.al === 'center') { const h = Math.min(.06 * w, .3 * f.fs, dx - X1, X0 - sx); if (h > 0) { X0 -= h; X1 += h; } }
       f.X0 = X0; f.X1 = X1; f.singola = singola;
       const ost = Math.min(...altri.filter(l => l.y > f.y1 + .3 * f.fs && l.x0 < X1 && l.x1 > X0).map(l => l.y - 1.35 * l.fs), vp.height - 14) - .25 * f.fs;
       f.fondo = Math.max(f.y1, Math.min(ost, f.y1 + .4 * f.lead));
@@ -315,7 +370,8 @@ const Motore = (() => {
       l.g.forEach((g, i) => {
         if (g.ic) { p.icone.push(g.ic); seq.push({ u: `{${p.icone.length}}`, ic: 1, pre: i ? g.pre : li > 0 }); return; }
         const k = g.f.name + '|' + g.c + '|' + (g.sk ? 1 : 0);
-        let s = st.get(k); if (!s) st.set(k, s = { f: g.f, c: g.c, sk: g.sk, n: 0, z: 0, ls: 0, k: 0 });
+        let s = st.get(k); if (!s) st.set(k, s = { f: g.f, c: g.c, sk: g.sk, n: 0, z: 0, ls: 0, k: 0, nb: 0 });
+        const o = g.orig || g; if (o.bordo) { s.nb++; s.bordo = o.bordo; }
         s.n++; s.z += g.fs; s.ls += g.ls; s.k += g.k;
         let pre = i ? g.pre : li > 0;
         if (!i && li && seq.length > 1 && !seq.at(-1).ic && /[-‐\u00ad]/.test(seq.at(-1).u) && /\p{Ll}/u.test(g.u) && /\p{L}/u.test(seq.at(-2).u)) { seq.pop(); pre = false; }
@@ -323,7 +379,7 @@ const Motore = (() => {
       });
     });
     const S = [...st.values()].sort((a, b) => b.n - a.n);
-    S.forEach((s, i) => { s.i = i; s.z = s.z / s.n; s.ls /= s.n; s.k /= s.n; });
+    S.forEach((s, i) => { s.i = i; s.z = s.z / s.n; s.ls /= s.n; s.k /= s.n; if (s.nb < s.n * .4) s.bordo = null; });
     let src = '', cur = 0;
     for (const q of seq) {
       if (q.ic) { if (q.pre) src += ' '; src += q.u; continue; }
@@ -361,8 +417,21 @@ const Motore = (() => {
     if (COMPOSTI[ch]) { const b = f.g.get(ch.normalize('NFD')[0]); if (b?.ok) return { ch: b.ch, w: b.w, acc: /[éóÉ]/.test(ch) ? 1 : -1 }; }
     return null;
   }
+  // PDF che non dicono il nome del carattere: si confrontano le lettere disegnate e si sceglie il carattere sostitutivo più simile
+  function somiglia(f) {
+    const L = [...f.g].filter(([u, g]) => /[a-zA-Z]/.test(u) && g.ok).slice(0, 16); if (f.sim || !f.incorporato || L.length < 3) return; f.sim = 1;
+    const c = document.createElement('canvas'); c.width = 60; c.height = 64; const x = c.getContext('2d', { willReadFrequently: true });
+    const foto = (css, ch, k) => { x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, 60, 64); x.setTransform(k, 0, 0, 1, 8, 46); x.font = css; x.fillText(ch, 0, 0); const d = x.getImageData(0, 0, 60, 64).data, o = new Uint8Array(3840); for (let i = 0; i < 3840; i++) o[i] = d[i * 4 + 3]; return o; };
+    const veri = L.map(([, g]) => foto(`${f.natCss}40px "${f.o.loadedName}"`, g.ch, 1)); let meglio = 1e18;
+    const alt = (css, i) => { x.setTransform(1, 0, 0, 1, 0, 0); x.font = css; return x.measureText(i).actualBoundingBoxAscent; }, H = L.reduce((q, [, g]) => q + alt(`${f.natCss}40px "${f.o.loadedName}"`, g.ch), 0);
+    for (const w of FONT_WEB) for (const st of w === 'Pirata One' ? [''] : ['', 'bold ', 'italic ', 'italic bold ']) {
+      const h = L.reduce((q, [u]) => q + alt(`${st}40px "${w}", serif`, u), 0), css = `${st}${(40 * H / h).toFixed(1)}px "${w}", serif`; let a = 0, b = 0, t = 0; x.font = css; for (const [u, g] of L) { a += g.w * 40; b += x.measureText(u).width; }
+      const k = a / b; L.forEach(([u], i) => { const q = foto(css, u, k); for (let j = 0; j < 3840; j++) t += Math.abs(q[j] - veri[i][j]); }); t *= 1 + Math.abs(Math.log(k)) * .6;
+      if (w === 'Pirata One') t *= .93; if (t < meglio) { meglio = t; f.css = st; f.fam = `"${w}", ${w === FONT_WEB[0] ? 'serif' : 'sans-serif'}`; f.bold = /bold/.test(st); }
+    }
+  }
   function riserva(f) { // carattere sostitutivo, adattato alla larghezza dell'originale
-    if (f.ris) return f.ris;
+    if (f.ris) return f.ris; if (f.anonimo) somiglia(f);
     mctx.font = `${f.css}100px ${f.fam}`; let a = 0, b = 0;
     for (const [u, g] of f.g) if (/[a-zA-Z]/.test(u)) { a += g.w * 100; b += mctx.measureText(u).width; }
     f.nris = f.g.size; return f.ris = { k: b ? Math.min(1.15, Math.max(.78, a / b)) : 1, m: new Map() };
@@ -430,8 +499,8 @@ const Motore = (() => {
       while (coda.length) {
         const x = f.X0 + (prima ? p.rientro : p.sporge), larg = f.X1 - x, riga = []; let u = 0;
         while (coda.length) {
-          const w = coda[0], a = (riga.length ? w.sp * fs : 0) + w.w * fs;
-          if (u + a <= larg + .02 * fs) { riga.push(w); u += a; coda.shift(); if (w.nl) break; continue; }
+          const w = coda[0], a = (riga.length ? w.sp * fs : 0) + w.w * fs, ic = !w.nl && coda[1]?.t[0] === '\ue000' && coda[1].t.length < 3 && riga.length ? (coda[1].sp + coda[1].w) * fs : 0; // l'icona non si stacca dalla sua parola
+          if (u + a + ic <= larg + .02 * fs) { riga.push(w); u += a; coda.shift(); if (w.nl) break; continue; }
           if (f.al !== 'center' && larg - u > 2.2 * fs && (P.length > 1 || p.l.length > 2)) {
             let bk = null; const base = u + (riga.length ? w.sp * fs : 0);
             for (const k of sillabe(w.t)) { const ww = w.c.slice(0, k).reduce((q, c) => q + c.e, 0) + w.c[0].e * .6; if (base + ww * fs <= larg) bk = k; }
@@ -454,6 +523,7 @@ const Motore = (() => {
   function disegna(ctx, an, tm, S) {
     const ok = fontNativi(an.par, tm), aree = [];
     for (const f of an.cornici) {
+      const sopra = []; // con il bordo, prima tutti i contorni e poi le lettere: così un bordo non copre la lettera accanto
       const P = f.p.filter(p => tm(p) != null || f.p.some(q => tm(q) != null)).map(p => ({ p, W: null }));
       if (!P.length) continue;
       for (const q of P) { const t = tm(q.p) ?? q.p.src; for (const st of q.p.stili) if (!ok.has(st.f)) ok.set(st.f, st.f.incorporato); 
@@ -475,6 +545,7 @@ const Motore = (() => {
             ctx.setTransform(S * k, 0, S * (g.m.r ? 0 : g.s.sk), S, S * x, S * r.y);
             ctx.font = g.m.r ? `${F.css}${z}px ${F.fam}` : `${F.natCss}${z}px "${F.o.loadedName}", ${F.fam}`;
             ctx.fillStyle = g.s.col || g.s.c || '#1b1b1b';
+            if (g.s.bordo) { ctx.strokeStyle = g.s.bordo.c; ctx.lineWidth = g.s.bordo.w; ctx.lineJoin = 'round'; ctx.strokeText(g.m.ch, 0, 0); sopra.push([ctx.getTransform(), ctx.font, ctx.fillStyle, g.m.ch]); }
             ctx.fillText(g.m.ch, 0, 0);
             if (g.m.acc) {
               const h = ctx.measureText(g.m.ch).actualBoundingBoxAscent, c0 = g.m.w * z / 2, a = g.m.acc, b = z * (F.bold ? .1 : .065);
@@ -485,6 +556,7 @@ const Motore = (() => {
           x = xw + w.w * r.fs;
         });
       }
+      for (const [t, z, c, ch] of sopra) { ctx.setTransform(t); ctx.font = z; ctx.fillStyle = c; ctx.fillText(ch, 0, 0); }
       aree.push(...P.map(({ p }) => p));
       f.righe = c.R;
     }
@@ -494,41 +566,69 @@ const Motore = (() => {
 
   function fontT3(page, op, k) { while (k-- > 0) if (op.fnArray[k] === OPS.setFont) return infoFont(page, op.argsArray[k][0]); }
 
+  // Tolta un'icona, sotto può restare un buco nel fondo: si riempie sfumando i colori dei bordi. Chiude anche le fessure fra i riquadri dello sfondo
+  function rattoppa(x, B, S) {
+    const W = x.canvas.width, H = x.canvas.height, I = x.getImageData(0, 0, W, H), d = I.data, op = new Uint8Array(W * H);
+    for (let i = 0; i < op.length; i++) op[i] = d[i * 4 + 3] > 250 ? 1 : 0;
+    for (let y = 2; y < H - 2; y++) for (let X = 2; X < W - 2; X++) { const i = y * W + X; if (!op[i] && d[i * 4 + 3] > 20 && (op[i - 2] && op[i + 2] || op[i - 2 * W] && op[i + 2 * W])) { d[i * 4 + 3] = 255; op[i] = 2; } }
+    const M = new Uint8Array(W * H), px = [];
+    for (const b of B) for (let y = Math.max(1, Math.floor(b[1] * S) - 2); y < Math.min(H - 1, b[3] * S + 2); y++) for (let X = Math.max(1, Math.floor(b[0] * S) - 2); X < Math.min(W - 1, b[2] * S + 2); X++) { const i = y * W + X; if (!op[i] && !M[i]) { M[i] = 1; px.push(i); } }
+    const visti = new Uint8Array(W * H);
+    for (const s0 of px) {
+      if (visti[s0]) continue; const C = [s0]; visti[s0] = 1; let pieni = 0, vuoti = 0;
+      for (let q = 0; q < C.length; q++) for (const v of [-1, 1, -W, W]) { const j = C[q] + v; if (M[j]) { if (!visti[j]) { visti[j] = 1; C.push(j); } } else if (op[j]) pieni++; else vuoti++; }
+      if (pieni < 3 * vuoti || !pieni) continue; // pagina bianca, non un buco
+      const E = C.map(i => { // media pesata dei quattro bordi più vicini
+        const c = [0, 0, 0]; let t = 0;
+        for (const v of [-1, 1, -W, W]) { let j = i, n = 0; while (M[j] && n < 900) { j += v; n++; } if (!op[j]) continue; j = op[j + v] ? j + v : j; const w = 1 / n; t += w; for (let k = 0; k < 3; k++) c[k] += d[j * 4 + k] * w; }
+        return t ? c.map(q => q / t) : null;
+      });
+      C.forEach((i, q) => { if (E[q]) { for (let k = 0; k < 3; k++) d[i * 4 + k] = E[q][k]; d[i * 4 + 3] = 255; } });
+    }
+    x.putImageData(I, 0, 0); x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'destination-over'; x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.restore();
+  }
+
   // Disegna la pagina originale su c1 e quella tradotta su c2. tm(p) dà la traduzione del paragrafo o null
   async function pagina(page, scala, tm, c1, c2) {
     const vp = page.getViewport({ scale: scala });
-    const dis = async c => { c.width = Math.round(vp.width); c.height = Math.round(vp.height); const x = c.getContext('2d', { willReadFrequently: true }); await page.render({ canvasContext: x, viewport: vp }).promise; return x; };
+    const dis = async (c, vuoto) => { c.width = Math.round(vp.width); c.height = Math.round(vp.height); const x = c.getContext('2d', { willReadFrequently: true }); await page.render({ canvasContext: x, viewport: vp, ...(vuoto ? { background: 'rgba(0,0,0,0)' } : {}) }).promise; return x; };
     if (!listaOp(page) || c1) { const t = c1 || document.createElement('canvas'); await dis(t); if (!c1) t.width = 0; }
     const an = analizza(page);
     if (!c2) return an;
-    const cambi = [], coperti = [];
+    const cambi = [], coperti = [], sfondi = [], tolte = [], opl = listaOp(page);
+    const togli = (k, tipo) => { tolte.push([k, opl.fnArray[k], opl.argsArray[k]]); opl.fnArray[k] = tipo === 'via' ? OPS.endPath : OPS.markPoint; opl.argsArray[k] = tipo === 'via' ? null : ['x']; };
     const via = g => { cambi.push([g.a, g.i, g.a[g.i]]); g.a[g.i] = { ...g.a[g.i], fontChar: '', isInFont: false, accent: null }; };
     for (const f of an.cornici) if (f.p.some(p => tm(p) != null)) for (const p of f.p) for (const l of p.l) {
       if (l.g.some(g => g.inv)) coperti.push([l, p]);
-      for (const g of l.g) { const o = g.orig || g; via(o); (o.dup || []).forEach(via); }
+      for (const g of l.g) { const o = g.orig || g; via(o); (o.dup || []).forEach(via); for (const q of [o, ...o.dup || []]) for (const c of q.cont || []) { togli(c.k, 'via'); sfondi.push(c.b); } }
     }
     // icone citate nella traduzione: si ritagliano dal fondo e si ridisegnano accanto alle loro parole
-    const usate = [], tolte = [], opl = listaOp(page);
+    const usate = [];
     for (const f of an.cornici) if (f.p.some(p => tm(p) != null)) for (const p of f.p) { const t = tm(p) ?? p.src; for (const [, i] of t.matchAll(/\{(\d+)\}/g)) if (p.icone[i - 1]) usate.push(p.icone[i - 1]); }
+    const ferme = []; for (const q of new Set(usate.map(i => i.comp).filter(Boolean))) for (const z of q.parti) if (!usate.includes(z.ic)) ferme.push(z.ic || { b: z.b, f: z.f, ly: 0 }); // pezzi non citati: restano al loro posto
+    const attive = [...new Set([...usate, ...ferme])], buchi = sfondi.length > 0 || attive.some(i => i.f.some(q => q.tipo === 'img'));
     let x; try {
       let con = null;
       if (usate.length) {
         con = document.createElement('canvas'); await dis(con);
-        for (const ic of usate) for (const { k, tipo } of ic.f) {
+        for (const { k, tipo } of new Set(usate.flatMap(ic => ic.f))) {
           if (typeof tipo === 'number') { const A = opl.argsArray[k][0], g = A[tipo]; if (typeof g !== 'number') { cambi.push([A, tipo, g]); A[tipo] = -g.width * 1000 * (fontT3(page, opl, k)?.fm || .001); } continue; }
-          tolte.push([k, opl.fnArray[k], opl.argsArray[k]]); opl.fnArray[k] = tipo === 'via' ? OPS.endPath : OPS.markPoint; opl.argsArray[k] = tipo === 'via' ? null : ['x'];
+          togli(k, tipo);
         }
       }
-      x = await dis(c2);
+      x = await dis(c2, buchi);
+      if (buchi) rattoppa(x, attive.flatMap(i => i.f).filter(q => q.tipo === 'img').map(q => q.b).concat(sfondi), scala);
       if (con) {
         const y = con.getContext('2d', { willReadFrequently: true });
-        for (const ic of new Set(usate)) {
+        for (const ic of attive) {
           const o = ic.bordo = 1, X = Math.max(0, Math.floor((ic.b[0] - o) * scala)), Y = Math.max(0, Math.floor((ic.b[1] - o) * scala)), w = Math.ceil((ic.b[2] - ic.b[0] + 2 * o) * scala), h = Math.ceil((ic.b[3] - ic.b[1] + 2 * o) * scala);
           const B = y.getImageData(X, Y, w, h), A = x.getImageData(X, Y, w, h).data, d = B.data;
           for (let i = 0; i < d.length; i += 4) d[i + 3] = Math.min(255, Math.max(Math.abs(d[i] - A[i]), Math.abs(d[i + 1] - A[i + 1]), Math.abs(d[i + 2] - A[i + 2])) * 5);
+          const pieno = ic.f.some(q => q.tipo === 'img'); if (pieno) for (let i = 3; i < d.length; i += 4) d[i] = Math.max(0, d[i] - 60) * 1.31; // via il quadratino di sfondo attorno all'icona
           const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').putImageData(B, 0, 0); ic.img = c; ic.sc = scala;
         }
         con.width = 0;
+        for (const i of ferme) x.drawImage(i.img, Math.max(0, Math.floor((i.b[0] - 1) * scala)), Math.max(0, Math.floor((i.b[1] - 1) * scala)));
       }
     } finally { for (const [k, f, a] of tolte.reverse()) { opl.fnArray[k] = f; opl.argsArray[k] = a; } for (const [a, i, g] of cambi.reverse()) a[i] = g; }
     for (const [l, p] of coperti) { // scansioni con testo OCR: si copre la riga con il colore della carta

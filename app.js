@@ -1,5 +1,5 @@
 {
-const REV = 10; // numero di revisione mostrato nell'app: aumenta a ogni aggiornamento
+const REV = 11; // numero di revisione mostrato nell'app: aumenta a ogni aggiornamento
 const $ = i => document.getElementById(i);
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 const SITO = window.SITO; // versione su GitHub: Gemini, OCR e file locali
@@ -116,7 +116,7 @@ const TELE = {
   reset(c, w, h) { c.canvas.width = w; c.canvas.height = h; },
   destroy(c) { c.canvas.width = c.canvas.height = 0; c.canvas = c.context = null; },
 };
-let coda = Promise.resolve();
+let attendiUnione = null, coda = Promise.resolve();
 const uno = f => { const r = coda.then(f); coda = r.catch(() => { }); return r; }; // una sola operazione alla volta sulle pagine
 const tm = p => { const t = p.serve ? libro.tm[p.src] || libro.tm[p.src0] : null; return t && t !== p.src && t !== p.src0 ? t : null; };
 
@@ -190,8 +190,9 @@ async function apri(buf, nome, pag = 1, riprendi = false) {
       if (!D.length && Object.keys(l.tm).length) online(l, Object.entries(l.tm), Object.keys(l.fatte).map(Number));
       return nuove;
     };
-    if (Object.keys(l.tm).length) unisci().then(x => { if (x && libro === l) { salva(); mostra(); } }).catch(e => console.error(e));
+    let unione; if (Object.keys(l.tm).length) unione = unisci().then(x => { if (x && libro === l) { salva(); mostra(); } }).catch(e => console.error(e));
     else await Promise.race([unisci(), new Promise(r => setTimeout(r, 12000))]).catch(e => console.error(e));
+    attendiUnione = Promise.race([unione, new Promise(r => setTimeout(r, 15000))]);
     if (vecchia()) { d.destroy(); return; }
     bytes = B; pdf = d; libro = l; nuvolaP.then(c => c?.orig(id, l.nome, B, d.numPages)).catch(e => console.error('originale online', e)); Motore.usaScansioni(l.ocr); salva();
   } catch (e) {
@@ -201,17 +202,17 @@ async function apri(buf, nome, pag = 1, riprendi = false) {
   }
   dico(''); $('tot').textContent = `di ${pdf.numPages}`; for (const i of ['num', 'da', 'al']) $(i).max = pdf.numPages; $('da').value = 1; $('al').value = Math.min(pdf.numPages, 10);
   await Motore.pronto(); if (vecchia()) return;
-  vai(pag); copertina(pdf, libro); { const d = pdf, l = libro; raccolta = campiona(d); raccolta.then(() => pdf === d && riconta(d, l)); }
+  vai(pag); copertina(pdf, libro); { const d = pdf, l = libro; raccolta = campiona(d); raccolta.then(() => attendiUnione).then(() => pdf === d && riconta(d, l)); }
   if (libro.corso) { if (riprendi) traduci(...libro.corso); else { dico(`La traduzione delle pagine ${libro.corso[0]}-${libro.corso[1]} si era interrotta. Quello che era già fatto è salvato.`); $('riprendi').hidden = false; } }
 }
 // Ricontrolla quali pagine sono davvero tradotte, guardando i testi e non il contatore
 async function riconta(d, b) {
-  if (b.contato === 7 || !Object.keys(b.tm).length) return; let mancano = 0;
+  if (b.contato === 8 || !Object.keys(b.tm).length) return; let mancano = 0;
   for (let k = 1; k <= d.numPages; k++) {
     if (pdf !== d || lavoro) return;
     await uno(async () => { if (pdf !== d) return; const pg = await d.getPage(k), an = await Motore.pagina(pg, .12, () => null); if (b.fatte[k] || completa(an, b)) { b.fatte[k] = 1; mancano += an.par.filter(p => p.serve && !b.tm[p.src]).length; } if (k !== n) pg.cleanup(); }).catch(() => { });
   }
-  b.contato = 7; if (mancano && !b.corso) b.corso = [1, d.numPages, false];
+  b.contato = 8; if (mancano && !b.corso) b.corso = [1, d.numPages, false];
   if (libro !== b) return; salva();
   if (mancano && !lavoro) { dico(`${mancano} testi vanno rifatti per rimettere le icone al posto giusto. Tutto il resto resta com’è: premi Riprendi.`); $('riprendi').hidden = false; }
 }
