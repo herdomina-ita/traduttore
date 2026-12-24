@@ -53,7 +53,7 @@ textarea{width:100%;border:1px solid var(--line);border-radius:8px;background:va
 .tacca{height:6px;border-radius:6px;background:rgba(243,231,208,.16);overflow:hidden}.tacca i{display:block;height:100%;background:var(--brace)}
 .corpo div:last-child{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto;padding-top:8px}.corpo .oro{flex:1}
 </style>
-<h2 class="sez">I tuoi regolamenti</h2><p id="nessuno">Qui trovi i PDF che apri, con le traduzioni già fatte. Restano su questo dispositivo, nel browser.</p><p id="spazio" hidden style="margin:0 0 16px"></p><ul id="libri"></ul>
+<h2 class="sez">I tuoi regolamenti</h2><p id="nessuno">Qui trovi i PDF che apri, con le traduzioni già fatte. Restano su questo dispositivo, nel browser.</p><div class="righe" style="margin:0 0 14px"><button id="scaricaTutto" class="p">Scarica tutto</button></div><p id="spazio" hidden style="margin:0 0 16px"></p><ul id="libri"></ul>
 </main>
 
 <main id="banco" hidden>
@@ -86,6 +86,8 @@ progress{appearance:none;width:100%;height:7px;border:0;border-radius:7px;overfl
 <style>
 dialog{border:1px solid rgba(226,184,96,.3);border-radius:14px;padding:22px;width:min(640px,calc(100vw - 24px));background:var(--card);color:var(--ink);max-height:90vh;overflow:auto;box-shadow:0 20px 40px -20px #000}dialog::backdrop{background:rgba(8,5,3,.7)}
 dialog h2{color:var(--ottone)}dialog form{display:grid;gap:12px}dialog select{width:100%;display:block;margin-top:4px;background:var(--bg)}dialog input[type=checkbox]{accent-color:var(--brace)}.righe{display:flex;flex-wrap:wrap;gap:8px}#edEn{background:var(--bg);border:1px solid var(--line);padding:10px;border-radius:8px;max-height:26vh;overflow:auto}
+#listaTutti{display:grid;gap:2px;max-height:40vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:6px;background:var(--bg)}#listaTutti label{display:flex;gap:12px;align-items:center;padding:8px;border-radius:8px;cursor:pointer}#listaTutti label:hover{background:rgba(226,184,96,.1)}#listaTutti input{flex:none;width:22px;height:22px}#listaTutti span{min-width:0}#listaTutti b,#listaTutti small,#esiti b,#esiti small{display:block;overflow-wrap:anywhere}#listaTutti label:has(:disabled){opacity:.6;cursor:default}
+#esiti{list-style:none;margin:0;padding:0;display:grid;gap:12px;max-height:55vh;overflow:auto}#esiti div:empty{display:none}#esiti div{margin-top:6px}
 </style>
 <dialog id="dGloss"><form method="dialog"><h2>Glossario</h2>
 <label>Tipo di regolamento <select id="tipo"><option value="5e">D&amp;D 5e / 5.5</option><option value="35">D&amp;D 3.5</option><option value="tavolo">Gioco da tavolo</option><option value="gdr">Altro gioco di ruolo</option></select></label>
@@ -101,6 +103,13 @@ dialog h2{color:var(--ottone)}dialog form{display:grid;gap:12px}dialog select{wi
 <div class="righe" id="pdfInt" hidden><label>da <input type="number" id="pdfDa" min="1"></label><label>a <input type="number" id="pdfA" min="1"></label></div>
 <label>Qualità <select id="dpi"><option value="150">Leggera, per telefono e tablet</option><option value="220">Alta, per la stampa</option></select></label>
 <div class="righe"><button class="p" value="ok">Crea il PDF</button><button value="no">Annulla</button></div></form></dialog>
+<dialog id="dTutti"><form method="dialog"><h2>Scarica tutto</h2><p>Scegli i manuali: per ognuno creo un PDF.</p>
+<div><button type="button" id="tuttiSel"></button></div><div id="listaTutti"></div>
+<label>Cosa scaricare <select id="qualiTutti"><option value="tutte">Manuale intero (le pagine non tradotte restano in inglese)</option><option value="solo">Solo le pagine tradotte</option></select></label>
+<label>Qualità <select id="dpiTutti"><option value="150">Leggera, per telefono e tablet</option><option value="220">Alta, per la stampa</option></select></label>
+<small><span id="tuttiPag"></span> Tieni aperta questa pagina finché non ha finito. Puoi fermare quando vuoi.</small>
+<div class="righe"><button class="p" value="ok" id="tuttiOk"></button><button value="no">Annulla</button></div></form></dialog>
+<dialog id="dEsito"><form method="dialog"><h2>Manuali scaricati</h2><p id="esitoP"></p><ul id="esiti"></ul><div class="righe"><button value="ok">Chiudi</button></div></form></dialog>
 <dialog id="dSi"><form method="dialog"><h2 id="siT"></h2><p id="siP"></p><div class="righe"><button class="p" value="ok" id="siOk"></button><button value="no">Annulla</button></div></form></dialog>
 
 <script src="lib/pdf.min.js"></script>
