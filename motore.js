@@ -47,8 +47,8 @@ const Motore = (() => {
     return x1 >= x0 ? [x0, y0, x1, y1] : null;
   }
   function lettere(page, op) {
-    const out = [], stack = [], figure = out.figure = []; let via = null, masc = 0, geo = []; const gruppi = [];
-    const figura = (b, k, tipo) => { b = interseca(b, s.clip); const w = b[2] - b[0], h = b[3] - b[1]; if (!masc && w > 0 && h > 0 && (tipo !== 'img' || w > 1.2 && h > 1.2) && (w < 90 || tipo === 'via') && h < 60) figure.push({ b, k, tipo, ...(w >= 90 ? { largo: 1 } : {}), ...(tipo === 'via' ? { geo: geo.length === 1 ? geo[0] : null, col: s.c, tr: TRATTI.has(op.fnArray[k]) ? { c: s.cs1 || '#000000', w: (s.lw ?? 1) * Math.sqrt(Math.abs(s.m[0] * s.m[3] - s.m[1] * s.m[2])) } : { c: s.c, pieno: 1 } } : {}) }); };
+    const out = [], stack = [], figure = out.figure = [], grandi = out.grandi = []; let via = null, masc = 0, geo = []; const gruppi = [];
+    const figura = (b, k, tipo) => { b = interseca(b, s.clip); const w = b[2] - b[0], h = b[3] - b[1]; if (!masc && w > 0 && h > 0 && (w > 14 || h > 14 || tipo !== 'img')) grandi.push({ b, img: tipo === 'img' }); if (!masc && w > 0 && h > 0 && (tipo !== 'img' || w > 1.2 && h > 1.2) && (w < 90 || tipo === 'via') && h < 60) figure.push({ b, k, tipo, ...(w >= 90 ? { largo: 1 } : {}), ...(tipo === 'via' ? { geo: geo.length === 1 ? geo[0] : null, col: s.c, tr: TRATTI.has(op.fnArray[k]) ? { c: s.cs1 || '#000000', w: (s.lw ?? 1) * Math.sqrt(Math.abs(s.m[0] * s.m[3] - s.m[1] * s.m[2])) } : { c: s.c, pieno: 1 } } : {}) }); };
     let s = { m: page.getViewport({ scale: 1 }).transform, f: null, fs: 0, lead: 0, cs: 0, ws: 0, hs: 1, rise: 0, mode: 0, c: '#000000', tm: [1, 0, 0, 1, 0, 0], x: 0, y: 0, lx: 0, ly: 0 };
     const push = () => stack.push({ ...s }), pop = () => { if (stack.length) s = stack.pop(); };
     const move = (x, y) => { s.x = s.lx += x; s.y = s.ly += y; };
@@ -130,6 +130,46 @@ const Motore = (() => {
     // le altre fette della stessa etichetta: stessa larghezza sopra o sotto, stessa altezza a fianco
     const eq = (a, b) => Math.abs(a - b) < .5, tocca = (a, b) => eq(a[0], b[0]) && eq(a[2], b[2]) && (Math.abs(a[3] - b[1]) < .6 || Math.abs(b[3] - a[1]) < .6) || eq(a[1], b[1]) && eq(a[3], b[3]) && (Math.abs(a[2] - b[0]) < .6 || Math.abs(b[2] - a[0]) < .6);
     for (const b of fondi) out.figure = out.figure.filter(q => { if (q.tipo !== 'img' || !tocca(q.b, b)) return true; fondi.push(q.b); return false; });
+  }
+  // Loghi e figure che il testo aggira. Resta fuori ciò che sta sotto le scritte (sfondi, riquadri)
+  function ostacoli(out, vp) {
+    const G = out.filter(g => !bianco(g.u)); if (!G.length || !out.grandi?.length) return [];
+    const z = mediana(G.map(g => g.fs)), W = vp.width, H = vp.height, piccola = b => b[2] - b[0] < .75 * W && b[3] - b[1] < .75 * H;
+    let R = out.grandi.filter(q => q.img && piccola(q.b)).map(q => [...q.b]);
+    const V = out.grandi.filter(q => !q.img && piccola(q.b)); // disegni fatti di tracciati: pezzi che si toccano formano una figura sola
+    if (V.length < 2500) {
+      let C = []; for (const { b } of V) { const n = [...b]; C = C.filter(c => { if (c[0] > n[2] + 1 || c[2] < n[0] - 1 || c[1] > n[3] + 1 || c[3] < n[1] - 1) return true; n[0] = Math.min(n[0], c[0]); n[1] = Math.min(n[1], c[1]); n[2] = Math.max(n[2], c[2]); n[3] = Math.max(n[3], c[3]); return false; }); C.push(n); }
+      R.push(...C.filter(piccola));
+    }
+    R = R.filter(b => b[2] - b[0] > 2.2 * z && b[3] - b[1] > 1.6 * z);
+    return R.filter(b => { // lettere nel cuore della figura: è uno sfondo
+      const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, rx = (b[2] - b[0]) / 2, ry = (b[3] - b[1]) / 2; let n = 0;
+      for (const g of G) { const x = (g.x + g.w / 2 - cx) / rx, y = (g.y - .3 * g.fs - cy) / ry; if (x * x + y * y < .6 && ++n > 3) return false; } return true;
+    });
+  }
+  // per ogni riga: quale figura la accorcia a destra (od) o la spinge a sinistra (os)
+  function aggira(L, O) {
+    const T = L.filter(l => !l.guida);
+    for (const l of T) {
+      const pari = q => Math.abs(q.fs / l.fs - 1) < .1 && Math.abs(q.y - l.y) < 16 * l.fs, m = (l.x0 + l.x1) / 2, V = O.filter(o => o[1] < l.y + .35 * l.fs && o[3] > l.y - .95 * l.fs); if (!V.length) continue;
+      const D = Math.max(...T.filter(q => pari(q) && Math.abs(q.x0 - l.x0) < 2.2 * l.fs).map(q => q.x1)), S = Math.min(...T.filter(q => pari(q) && Math.abs(q.x1 - l.x1) < 2.2 * l.fs).map(q => q.x0));
+      l.od = V.filter(o => (o[0] + o[2]) / 2 > l.x1 - .5 * l.fs && o[0] < D - .5 * l.fs && o[2] > l.x1).sort((a, b) => a[0] - b[0])[0]; l.os = V.filter(o => (o[0] + o[2]) / 2 < l.x0 + .5 * l.fs && o[2] > S + .5 * l.fs && o[0] < l.x0).sort((a, b) => b[2] - a[2])[0];
+      const fila = x => T.filter(q => Math.abs(q.fs / l.fs - 1) < .1 && Math.abs(q.y - l.y) < 16 * l.fs && Math.abs(q.x0 - x) < .4 * l.fs).length; if (T.some(q => q !== l && Math.abs(q.y - l.y) < 1.8 * l.fs && Math.abs(q.x0 + q.x1 - 2 * m) < .6 * l.fs && Math.abs(q.x0 - l.x0) > .3 * l.fs)) l.od = l.os = null; // solo nelle colonne di testo allineate a sinistra
+      if (l.od && fila(l.x0) < 4) l.od = null; if (l.os && fila(S) < 4) l.os = null;
+      if (l.os && l.x0 - S < .5 * l.fs) l.os = null; if (l.od && D - l.x1 < .5 * l.fs) l.od = null;
+    }
+    // figura stampata dentro lo sfondo: non si vede come oggetto, ma in una colonna allineata le righe si accorciano a metà frase
+    for (const lato of ['od', 'os']) for (const a of T) {
+      if (a[lato]) continue; const d = lato === 'od', fisso = l => d ? l.x0 : l.x1, mobile = l => d ? l.x1 : l.x0;
+      const col = T.filter(q => Math.abs(q.fs / a.fs - 1) < .06 && Math.abs(q.y - a.y) < 45 * a.fs && Math.abs(fisso(q) - fisso(a)) < .4 * a.fs); if (col.length < 6) continue;
+      const B = d ? Math.max(...col.map(mobile)) : Math.min(...col.map(mobile)), pieno = q => Math.abs(mobile(q) - B) < .4 * a.fs; if (pieno(a) || col.filter(pieno).length < .45 * col.length) continue;
+      const corsa = [a]; for (const q of col.filter(q => q.y > a.y).sort((p, q) => p.y - q.y)) { if (q.y - corsa.at(-1).y > 1.7 * a.fs || pieno(q) || q[lato]) break; corsa.push(q); }
+      const minuscole = corsa.slice(1).filter(q => /^\p{Ll}/u.test(testo(q))).length; if (corsa.length < 3 || minuscole < .6 * (corsa.length - 1) || corsa.some(q => PUNTO.test(testo(q)))) continue;
+      const m = d ? Math.min(...corsa.map(mobile)) : Math.max(...corsa.map(mobile)); if (Math.abs(m - B) < 2 * a.fs) continue;
+      const sotto = () => T.find(q => q !== corsa.at(-1) && q.y > corsa.at(-1).y && q.y - corsa.at(-1).y < 1.7 * a.fs && Math.abs(q.fs / a.fs - 1) < .06 && q.x0 < a.x1 && q.x1 > a.x0);
+      let u = sotto(); if (!d && u && u.x0 > B + 2 * a.fs && Math.abs(u.x0 - corsa.at(-1).x0) < 2.5 * a.fs) { corsa.push(u); u = sotto(); } // l'ultima riga, più corta
+      const fine = corsa.at(-1).y + (u ? 0 : 2.4 * a.fs), o = d ? [m + .2 * a.fs, a.y - .7 * a.fs, B, fine] : [B, a.y - .7 * a.fs, m - .2 * a.fs, fine]; O.push(o); corsa.forEach(q => { q[lato] = o; });
+    }
   }
   // distanza vera fra una lettera e la successiva: tiene conto degli avvicinamenti fatti dal grafico (per esempio dopo la A)
   function spaziature(out) {
@@ -373,7 +413,7 @@ const Motore = (() => {
     const testuali = L.filter(l => !l.guida);
     for (const l of testuali) {
       l.t = testo(l); l.ff = new Set(l.g.filter(g => !g.ic).map(g => g.f.name + g.c));
-      l.col = Math.max(...testuali.filter(q => Math.abs(q.y - l.y) < 14 * l.fs && Math.abs(q.x0 - l.x0) < 2.2 * l.fs && Math.abs(q.fs / l.fs - 1) < .1).map(q => q.x1));
+      l.col = Math.max(...testuali.filter(q => Math.abs(q.y - l.y) < 14 * l.fs && (l.os ? Math.min(q.x1, l.x1) > Math.max(q.x0, l.x0) + .6 * (l.x1 - l.x0) && Math.abs(q.x1 - l.x1) < 6 * l.fs : Math.abs(q.x0 - l.x0) < 2.2 * l.fs) && Math.abs(q.fs / l.fs - 1) < .1).map(q => q.x1));
     }
     const P = [];
     for (const l of testuali) {
@@ -382,7 +422,7 @@ const Motore = (() => {
         if (b.chiuso) continue;
         const p = b.l.at(-1), gap = l.y - p.y, ov = Math.min(l.x1, b.x1) - Math.max(l.x0, b.x0);
         if (gap < .5 * l.fs || gap > 2.4 * l.fs || Math.abs(l.fs / b.fs - 1) > .13 || ov < .45 * Math.min(l.x1 - l.x0, b.x1 - b.x0)) continue;
-        if (l.x0 < b.x0 - 3 * l.fs && Math.abs((l.x0 + l.x1) - (p.x0 + p.x1)) > l.fs) continue;
+        if (l.x0 < b.x0 - 3 * l.fs && !p.os && Math.abs((l.x0 + l.x1) - (p.x0 + p.x1)) > l.fs) continue;
         if (ov - gap * 9 > bo || !best) { best = b; bo = ov - gap * 9; }
       }
       const nuovo = f => { const b = { l: [l], x0: l.x0, x1: l.x1, fs: l.fs, frame: f, gap: 0 }; f.p.push(b); P.push(b); };
@@ -391,11 +431,12 @@ const Motore = (() => {
       if (best && l.g[0].ic && (/^\ue000\s*:/.test(l.t.replace(/(\ue000\s*)+/, '\ue000')) || best.l.length === 1 && best.l[0].g[0].ic) && (Math.abs((l.x0 + l.x1) - (best.l.at(-1).x0 + best.l.at(-1).x1)) < 1.5 * l.fs || Math.abs(l.x0 - best.l.at(-1).x0) < .35 * l.fs)) { nuovo({ p: [] }); best.chiuso = 1; continue; } // elenco di casi: ogni icona apre la sua riga
       if (!best) { nuovo({ p: [] }); continue; }
       const p = best.l.at(-1), gap = l.y - p.y, puntato = PUNTO.test(best.l[0].t);
-      const centrati = Math.abs((l.x0 + l.x1) - (p.x0 + p.x1)) < .7 * l.fs && Math.abs(l.x0 - p.x0) > .22 * l.fs;
+      const centrati = !l.os && !p.os && !l.od && !p.od && Math.abs((l.x0 + l.x1) - (p.x0 + p.x1)) < .7 * l.fs && Math.abs(l.x0 - p.x0) > .22 * l.fs;
       const diversi = ![...l.ff].some(f => p.ff.has(f));
       let w1 = l.g.findIndex((g, i) => i && g.pre); w1 = w1 < 0 ? l.x1 - l.x0 : l.g[w1 - 1].x + l.g[w1 - 1].w - l.x0;
-      const forzato = p.x1 + .25 * l.fs + w1 < Math.max(p.col, best.x1) - .6 * l.fs;
-      const rientro = l.x0 - p.x0 > .7 * l.fs && !p.rientroCap && !(puntato && best.l.length === 1);
+      const lim = p.od ? Math.max(p.x1 > p.od[0] - 2.5 * l.fs ? p.x1 : p.od[0], 0) : Math.max(p.col, best.x1);
+      const forzato = p.x1 + .25 * l.fs + w1 < lim - (p.od ? 1.5 : .6) * l.fs;
+      const rientro = !l.os && !p.os && l.x0 - p.x0 > .7 * l.fs && !p.rientroCap && !(puntato && best.l.length === 1);
       const spazio = best.lead ? gap > best.lead * 1.13 : gap > 1.62 * l.fs;
       if (centrati && best.l.length === 1 && p.g.at(-1).ic && gap > 1.4 * l.fs && /^\p{Lu}/u.test(l.t)) { best.chiuso = 1; nuovo({ p: [] }); continue; }
       if (diversi && (spazio || forzato || centrati || best.l.length === 1)) { best.chiuso = 1; nuovo({ p: [] }); continue; }
@@ -414,7 +455,8 @@ const Motore = (() => {
     let gl = lettere(page, op); const sc = scansioni[page.pageNumber];
     if (sc && gl.filter(g => !bianco(g.u)).length < 20) gl = daScansione(sc);
     const L = righe(gl);
-    const F = blocchi(L), vp = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: 1 }); const O = ostacoli(gl, vp); aggira(L, O);
+    const F = blocchi(L);
     const tx = L.filter(l => !l.guida);
     const pl = Math.min(...tx.map(l => l.x0)), pr = Math.max(...tx.map(l => l.x1));
     const par = [];
@@ -427,16 +469,17 @@ const Motore = (() => {
       // allineamento
       const n = ls.length, mezzo = l => (l.x0 + l.x1) / 2;
       const varia = (v) => Math.max(...v) - Math.min(...v);
-      f.al = 'left';
+      f.al = 'left'; f.gira = ls.some(l => l.od || l.os);
       const sotto = altri.filter(l => l.y > f.y1 && l.y < f.y1 + 5 * f.fs && Math.min(l.x1, f.x1) - Math.max(l.x0, f.x0) > .4 * (f.x1 - f.x0) && l.x1 - l.x0 > f.x1 - f.x0).sort((a, b) => a.y - b.y)[0];
-      if (n > 1 && !ls.some(l => l.rientroCap) && varia(ls.map(l => l.x0)) > .8 * f.fs) {
+      if (f.gira) { }
+      else if (n > 1 && !ls.some(l => l.rientroCap) && varia(ls.map(l => l.x0)) > .8 * f.fs) {
         if (varia(ls.map(mezzo)) < .5 * f.fs || n > 1 && varia(ls.map(l => l.x0)) > 1.6 * f.fs && varia(ls.map(l => l.x1)) > 1.6 * f.fs && varia(ls.map(mezzo)) < .95 * f.fs) f.al = 'center'; else if (varia(ls.map(l => l.x1)) < .3 * f.fs) f.al = 'right';
       } else if (n > 1 && !ls.some(l => l.rientroCap) && Math.min(varia(ls.map(l => l.x0)), varia(ls.map(l => l.x1))) > .3 * f.fs && varia(ls.map(mezzo)) < .2 * f.fs) f.al = 'center';
       else if (n === 1 && !altri.some(l => Math.abs(l.y - f.y0) < .5 * f.fs)) {
         if (sotto && Math.abs(mezzo(sotto) - mezzo(ls[0])) < .5 * f.fs && f.x0 > sotto.x0 + 1.2 * f.fs) f.al = 'center';
         else if (Math.abs(mezzo(ls[0]) - vp.width / 2) < .4 * f.fs && f.x0 > pl + 2 * f.fs) f.al = 'center';
       }
-      if (f.al === 'left' && n > 1 && !ls.some(l => l.rientroCap) && varia(ls.map(mezzo)) < .2 * f.fs && altri.some(q => Math.abs(mezzo(q) - mezzo(ls[0])) < .2 * f.fs && Math.abs(q.x0 - ls[0].x0) > .8 * f.fs && Math.abs(q.y - f.y0) < 9 * f.fs)) f.al = 'center';
+      if (f.al === 'left' && !f.gira && n > 1 && !ls.some(l => l.rientroCap) && varia(ls.map(mezzo)) < .2 * f.fs && altri.some(q => Math.abs(mezzo(q) - mezzo(ls[0])) < .2 * f.fs && Math.abs(q.x0 - ls[0].x0) > .8 * f.fs && Math.abs(q.y - f.y0) < 9 * f.fs)) f.al = 'center';
       if (f.al === 'left' && singola && !PUNTO.test(ls[0].t)) { // riga sola centrata rispetto a quella sopra o sotto
         const l = ls[0], v = altri.filter(q => Math.abs(q.y - l.y) > .8 * f.fs && Math.abs(q.y - l.y) < 5 * Math.max(f.fs, q.fs) && Math.abs(q.x0 - l.x0) > .8 * f.fs && Math.abs(mezzo(q) - mezzo(l)) < .3 * f.fs);
         const col = altri.filter(q => Math.abs(q.fs / f.fs - 1) < (f.fs > 12 ? .4 : .06) && Math.abs(q.y - l.y) > .8 * f.fs), pari = q => Math.abs(q.x0 - l.x0) < .15 * f.fs && Math.abs(q.fs / f.fs - 1) < .06 && Math.abs(q.y - l.y) < 15 * f.fs; // stessa posizione al centro in altre carte della pagina
@@ -444,7 +487,9 @@ const Motore = (() => {
         else if (v.length && !altri.some(q => Math.abs(q.y - l.y) < 3 * f.fs && Math.abs(q.x0 - l.x0) < .25 * f.fs)) f.al = 'center';
         else if (!v.length && f.x1 - f.x0 > 8 * f.fs && !altri.some(q => Math.abs(q.y - l.y) < 15 * f.fs && /\p{L}{2}/u.test(q.t || '') && (Math.abs(q.x0 - l.x0) < .3 * f.fs || Math.abs(q.y - l.y) < 4 * f.fs && q.x0 < l.x1 && q.x1 > l.x0))) f.al = 'center'; // frase isolata, non allineata a niente
       }
-      if (f.al === 'left') { const pieni = f.p.flatMap(p => p.l.slice(0, -1)); if (pieni.length > 2 && pieni.filter(l => f.x1 - l.x1 < .35 * f.fs).length > .8 * pieni.length) f.al = 'justify'; }
+      if (f.al === 'left') { let pieni = f.p.flatMap(p => p.l.slice(0, -1)); const lib = pieni.filter(l => !l.od), bordo = lib.length ? Math.max(...lib.map(l => l.x1)) : f.x1;
+        if (f.gira) { pieni = lib.length > 1 ? lib : []; if (!pieni.length) { const v = L.filter(l => !l.guida && !ls.includes(l) && !l.od && Math.abs(l.fs / f.fs - 1) < .05 && Math.abs(l.x0 - f.x0) < f.fs && Math.abs(l.y - f.y0) < 40 * f.fs).map(l => l.x1); if (v.length > 4) { const m = Math.max(...v); if (v.filter(x => m - x < .35 * f.fs).length > .6 * v.length) f.al = 'justify'; } } }
+        if (pieni.length > (f.gira ? 1 : 2) && pieni.filter(l => bordo - l.x1 < .35 * f.fs).length > .8 * pieni.length) f.al = 'justify'; }
       if (f.al === 'center' && singola && ls[0].g[0].ic && altri.some(q => q.g[0]?.ic && Math.abs(q.x0 - f.x0) < .35 * f.fs && Math.abs(q.y - f.y0) < 5 * f.fs)) f.al = 'left'; // elenco con le icone in colonna
       // spazio disponibile
       const alto = f.y0 - .8 * f.fs, basso = f.y1 + .25 * f.fs, banda = altri.filter(l => l.y > alto && l.y - .7 * l.fs < basso);
@@ -456,13 +501,14 @@ const Motore = (() => {
         else X1 = Math.max(X1, Math.min(dx, Math.max(col, dx < 1e8 && dx - f.x1 < 1.5 * w + 4 * f.fs ? dx : Math.min(pr, f.x1 + Math.max(.35 * w, 3 * f.fs)))));
       } else if (f.al === 'left') X1 = Math.max(X1, Math.min(dx, Math.max(...ls.map(l => l.col))));
       else if (f.al === 'center') { const h = Math.min(.06 * w, .3 * f.fs, dx - X1, X0 - sx); if (h > 0) { X0 -= h; X1 += h; } }
-      f.X0 = X0; f.X1 = X1; f.singola = singola; f.dx = dx; f.sx = sx;
+      if (f.gira) { X0 = Math.min(X0, ...ls.filter(l => !l.os).map(l => l.x0)); if (f.al === 'justify') X1 = Math.max(X1, Math.min(dx, Math.max(...ls.map(l => l.col)))); }
+      f.X0 = X0; f.X1 = X1; f.righeO = f.gira || O.length ? ls : null; f.O = O; f.singola = singola; f.dx = dx; f.sx = sx;
       const ost = Math.min(...altri.filter(l => l.y > f.y1 + .3 * f.fs && l.x0 < X1 && l.x1 > X0).map(l => l.y - 1.35 * l.fs), vp.height - 14) - .25 * f.fs;
       f.fondo = Math.max(f.y1, Math.min(ost, f.y1 + .4 * f.lead));
       for (const p of f.p) {
         p.n = par.length; p.frame = f; par.push(p);
-        const p0 = p.l[0], resto = p.l.slice(1), base = resto.length ? Math.min(...resto.map(l => l.x0)) : p0.x0;
-        p.rientro = f.al === 'left' || f.al === 'justify' ? p0.x0 - f.x0 : 0;
+        const p0 = p.l[0], resto = p.l.slice(1), base = resto.some(l => !l.os) ? Math.min(...resto.filter(l => !l.os).map(l => l.x0)) : p0.os ? f.x0 : p0.x0;
+        p.rientro = (f.al === 'left' || f.al === 'justify') && !p0.os ? p0.x0 - f.x0 : 0;
         p.sporge = f.al === 'left' || f.al === 'justify' ? (resto.length ? base - f.x0 : PUNTO.test(p0.t) ? (f.p.find(q => q.sporge > q.rientro)?.sporge ?? p.rientro) : Math.min(p.rientro, 0)) : 0;
         marca(p);
       }
@@ -595,6 +641,19 @@ const Motore = (() => {
     if (W.length > 1 && p.sporge > p.rientro && PUNTO.test(W[0].t + ' ')) W[0].w = Math.max(W[0].w, (p.sporge - p.rientro) / p.fs - W[1].sp);
     return W;
   }
+  // dove può andare una riga alla quota y: il testo italiano aggira le figure come faceva quello inglese
+  function campo(f, y, fs) {
+    let a = f.X0, b = f.X1; if (!f.O?.length || f.al === 'center' || f.al === 'right') return [a, b];
+    const su = y - .8 * fs, giu = y + .25 * fs;
+    for (const o of f.O) {
+      if (o[1] > giu || o[3] < su || o[2] < a + 1 || o[0] > b - 1) continue;
+      const vic = f.righeO.filter(l => Math.abs(l.y - y) < .8 * f.lead), m = (o[0] + o[2]) / 2, aD = f.righeO.some(l => l.od === o), aS = f.righeO.some(l => l.os === o);
+      if (!aD && !aS && vic.some(l => l.x0 < m && l.x1 > m || Math.min(l.x1, o[2]) - Math.max(l.x0, o[0]) > fs)) continue; // il testo originale ci passava sopra
+      if (aS || !aD && m < (a + b) / 2) { const v = vic.filter(l => l.os === o).map(l => l.x0); a = Math.max(a, v.length ? Math.max(...v) : o[2] + .5 * fs); }
+      else { const v = vic.filter(l => l.od === o && l.x1 > o[0] - 2.5 * fs).map(l => l.x1); b = Math.min(b, v.length ? (f.al === 'justify' ? Math.min(...v) : Math.max(...v)) + .05 * fs : o[0] - .5 * fs); }
+    }
+    return b - a > 3 * fs ? [a, b] : [f.X0, f.X1];
+  }
   // tutte le misure in "em" del paragrafo: basta moltiplicare per il corpo
   function componi(f, P, s) {
     const R = []; let y = f.y0, max = 0;
@@ -603,7 +662,7 @@ const Motore = (() => {
       if (pi) y += Math.max(lead, p.gap - f.lead + lead);
       let coda = [...W], prima = true;
       while (coda.length) {
-        const x = f.X0 + (prima ? p.rientro : p.sporge), larg = f.X1 - x, riga = []; let u = 0;
+        const [ca, cb] = campo(f, y, fs), x = ca + (prima ? p.rientro : p.sporge), larg = cb - x, riga = []; let u = 0;
         while (coda.length) {
           const w = coda[0], a = (riga.length ? w.sp * fs : 0) + w.w * fs, ic = !w.nl && coda[1]?.t[0] === '\ue000' && coda[1].t.length < 3 && riga.length ? (coda[1].sp + coda[1].w) * fs : 0; // l'icona non si stacca dalla sua parola
           if (u + a + ic <= larg + .02 * fs) { riga.push(w); u += a; coda.shift(); if (w.nl) break; continue; }
@@ -639,7 +698,7 @@ const Motore = (() => {
   function allarga(ctx, f, S) {
     const L = libero(ctx, f, S); if (!L) return; const mg = Math.max(1.2, .3 * f.fs), l = L[0] + mg, r = L[1] - mg, w = f.x1 - f.x0, m = (f.x0 + f.x1) / 2;
     if (f.al === 'center') { let h = Math.min(m - l, r - m, f.dx - m, m - f.sx); h = f.singola ? Math.min(h, Math.max(w * .72, 6 * f.fs)) : Math.min(h, w / 2 + Math.max(.3 * f.fs, .05 * w)); h = Math.max(h, w / 2); f.X0 = m - h; f.X1 = m + h; }
-    else if (f.singola) f.X1 = Math.max(f.x1, Math.min(r, f.dx, Math.max(f.X1, f.x0 + 1.8 * w))); else f.X1 = Math.max(f.x1, Math.min(f.X1, r));
+    else if (f.gira) return; else if (f.singola) f.X1 = Math.max(f.x1, Math.min(r, f.dx, Math.max(f.X1, f.x0 + 1.8 * w))); else f.X1 = Math.max(f.x1, Math.min(f.X1, r));
   }
   function disegna(ctx, an, tm, S) {
     const ok = fontNativi(an.par, tm), aree = []; const misurati = an.cornici.filter(f => f.p.some(p => tm(p) != null)); misurati.forEach(f => { if (f.al !== 'justify') allarga(ctx, f, S); });

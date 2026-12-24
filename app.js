@@ -1,5 +1,5 @@
 {
-const REV = 12; // numero di revisione mostrato nell'app: aumenta a ogni aggiornamento
+const REV = 13; // numero di revisione mostrato nell'app: aumenta a ogni aggiornamento
 const $ = i => document.getElementById(i);
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 const SITO = window.SITO; // versione su GitHub: Gemini, OCR e file locali
@@ -216,14 +216,14 @@ async function apri(buf, nome, pag = 1, riprendi = false) {
 }
 // Ricontrolla quali pagine sono davvero tradotte, guardando i testi e non il contatore
 async function riconta(d, b) {
-  if (b.contato === 9 || !Object.keys(b.tm).length) return; let mancano = 0;
+  if (b.contato === 10 || !Object.keys(b.tm).length) return; let mancano = 0;
   for (let k = 1; k <= d.numPages; k++) {
     if (pdf !== d || lavoro) return;
     await uno(async () => { if (pdf !== d) return; const pg = await d.getPage(k), an = await Motore.pagina(pg, .12, () => null); if (b.fatte[k] || completa(an, b)) { b.fatte[k] = 1; mancano += an.par.filter(p => p.serve && !gia(b, p.src)).length; } if (k !== n) pg.cleanup(); }).catch(() => { });
   }
-  b.contato = 9; if (mancano && !b.corso) b.corso = [1, d.numPages, false];
+  b.contato = 10; if (mancano && !b.corso) b.corso = [1, d.numPages, false];
   if (libro !== b) return; salva();
-  if (mancano && !lavoro) { dico(`${mancano} testi vanno rifatti per rimettere le icone al posto giusto. Tutto il resto resta com’è: premi Riprendi.`); $('riprendi').hidden = false; }
+  if (mancano && !lavoro) { dico(`${mancano} testi vanno rifatti con l’impaginazione migliorata: lo faccio da solo, il resto resta com’è.`); $('riprendi').hidden = false; setTimeout(() => { if (pdf === d && libro === b && !lavoro && b.corso) traduci(...b.corso); }, 1500); }
 }
 const completa = (an, b) => { const s = an.par.filter(p => p.serve), f = s.filter(p => gia(b, p.src) || b.tm[p.src0]).length; return f > 0 && f >= s.length * .8; };
 // Miniatura della prima pagina per lo scaffale
