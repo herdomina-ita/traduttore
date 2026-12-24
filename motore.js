@@ -144,7 +144,7 @@ const Motore = (() => {
     R = R.filter(b => b[2] - b[0] > 2.2 * z && b[3] - b[1] > 1.6 * z);
     return R.filter(b => { // lettere nel cuore della figura: è uno sfondo
       const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, rx = (b[2] - b[0]) / 2, ry = (b[3] - b[1]) / 2; let n = 0;
-      for (const g of G) { const x = (g.x + g.w / 2 - cx) / rx, y = (g.y - .3 * g.fs - cy) / ry; if (x * x + y * y < .6 && ++n > 3) return false; } return true;
+      for (const g of G) { const x = (g.x + g.w / 2 - cx) / rx, y = (g.y - .3 * g.fs - cy) / ry; if (Math.abs(x) < .3 && Math.abs(y) < .9 && ++n > 5) return false; } return true;
     });
   }
   // per ogni riga: quale figura la accorcia a destra (od) o la spinge a sinistra (os)
@@ -434,8 +434,10 @@ const Motore = (() => {
       const centrati = !l.os && !p.os && !l.od && !p.od && Math.abs((l.x0 + l.x1) - (p.x0 + p.x1)) < .7 * l.fs && Math.abs(l.x0 - p.x0) > .22 * l.fs;
       const diversi = ![...l.ff].some(f => p.ff.has(f));
       let w1 = l.g.findIndex((g, i) => i && g.pre); w1 = w1 < 0 ? l.x1 - l.x0 : l.g[w1 - 1].x + l.g[w1 - 1].w - l.x0;
-      const lim = p.od ? Math.max(p.x1 > p.od[0] - 2.5 * l.fs ? p.x1 : p.od[0], 0) : Math.max(p.col, best.x1);
-      const forzato = p.x1 + .25 * l.fs + w1 < lim - (p.od ? 1.5 : .6) * l.fs;
+      const ug = p.g.at(-1), pg = l.g[0], voce = diversi || ug.f !== pg.f && !pg.ic && !ug.ic && /^\p{Lu}/u.test(l.t); // dopo un titolo o davanti a una nuova voce in grassetto vale la larghezza piena
+      const titolo = diversi && !l.g.some(g => !g.ic && g.f.name === p.g[0].f.name) && Math.abs(l.fs / best.fs - 1) > .04;
+      const lim = p.od && !voce ? Math.max(p.x1 > p.od[0] - 2.5 * l.fs ? p.x1 : p.od[0], -1e9) : Math.max(p.col, best.x1, titolo && !p.od ? l.x1 : -1e9, titolo && p.od && p.x1 < p.od[0] - 3 * l.fs ? Math.min(l.x1, p.od[0]) : -1e9);
+      const forzato = p.x1 + .25 * l.fs + w1 < lim - (p.od && !voce ? 1.5 : .6) * l.fs;
       const rientro = !l.os && !p.os && l.x0 - p.x0 > .7 * l.fs && !p.rientroCap && !(puntato && best.l.length === 1);
       const spazio = best.lead ? gap > best.lead * 1.13 : gap > 1.62 * l.fs;
       if (centrati && best.l.length === 1 && p.g.at(-1).ic && gap > 1.4 * l.fs && /^\p{Lu}/u.test(l.t)) { best.chiuso = 1; nuovo({ p: [] }); continue; }
@@ -502,6 +504,7 @@ const Motore = (() => {
       } else if (f.al === 'left') X1 = Math.max(X1, Math.min(dx, Math.max(...ls.map(l => l.col))));
       else if (f.al === 'center') { const h = Math.min(.06 * w, .3 * f.fs, dx - X1, X0 - sx); if (h > 0) { X0 -= h; X1 += h; } }
       if (f.gira) { X0 = Math.min(X0, ...ls.filter(l => !l.os).map(l => l.x0)); if (f.al === 'justify') X1 = Math.max(X1, Math.min(dx, Math.max(...ls.map(l => l.col)))); }
+      if (singola && f.al === 'left' && sotto && Math.abs(sotto.x0 - f.x0) < 1.5 * f.fs && sotto.col > f.x1) X1 = f.tetto = Math.max(f.x1, Math.min(X1, sotto.col + .3 * f.fs)); // un titolo non esce dalla colonna o dal riquadro del suo testo
       f.X0 = X0; f.X1 = X1; f.righeO = f.gira || O.length ? ls : null; f.O = O; f.singola = singola; f.dx = dx; f.sx = sx;
       const ost = Math.min(...altri.filter(l => l.y > f.y1 + .3 * f.fs && l.x0 < X1 && l.x1 > X0).map(l => l.y - 1.35 * l.fs), vp.height - 14) - .25 * f.fs;
       f.fondo = Math.max(f.y1, Math.min(ost, f.y1 + .4 * f.lead));
@@ -698,7 +701,7 @@ const Motore = (() => {
   function allarga(ctx, f, S) {
     const L = libero(ctx, f, S); if (!L) return; const mg = Math.max(1.2, .3 * f.fs), l = L[0] + mg, r = L[1] - mg, w = f.x1 - f.x0, m = (f.x0 + f.x1) / 2;
     if (f.al === 'center') { let h = Math.min(m - l, r - m, f.dx - m, m - f.sx); h = f.singola ? Math.min(h, Math.max(w * .72, 6 * f.fs)) : Math.min(h, w / 2 + Math.max(.3 * f.fs, .05 * w)); h = Math.max(h, w / 2); f.X0 = m - h; f.X1 = m + h; }
-    else if (f.gira) return; else if (f.singola) f.X1 = Math.max(f.x1, Math.min(r, f.dx, Math.max(f.X1, f.x0 + 1.8 * w))); else f.X1 = Math.max(f.x1, Math.min(f.X1, r));
+    else if (f.gira) return; else if (f.singola) f.X1 = Math.max(f.x1, Math.min(r, f.dx, f.tetto ?? 1e9, Math.max(f.X1, f.x0 + 1.8 * w))); else f.X1 = Math.max(f.x1, Math.min(f.X1, r));
   }
   function disegna(ctx, an, tm, S) {
     const ok = fontNativi(an.par, tm), aree = []; const misurati = an.cornici.filter(f => f.p.some(p => tm(p) != null)); misurati.forEach(f => { if (f.al !== 'justify') allarga(ctx, f, S); });
