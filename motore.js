@@ -438,6 +438,7 @@ const Motore = (() => {
       const p = best.l.at(-1), gap = l.y - p.y, puntato = PUNTO.test(best.l[0].t);
       const v0 = best.l[0], segue = PALLINO.test(v0.t) && v0.g[1]?.pre && !PALLINO.test(l.t) && Math.abs(l.x0 - v0.g[1].x) < .4 * l.fs && !/[.!?]$/.test(p.t) && gap < 1.4 * l.fs;
       if (segue) { best.l.push(l); best.lead = best.lead ? Math.max(best.lead, gap) : gap; best.x1 = Math.max(best.x1, l.x1); continue; }
+      if (PALLINO.test(v0.t) && v0.g[1]?.pre && !l.os && !p.os && l.x0 < v0.g[1].x - .8 * l.fs && /[.:;!?)]$/.test(p.t)) { best.chiuso = 1; nuovo(best.frame); P.at(-1).gap = gap; continue; } // finito l'elenco, il testo riparte più a sinistra
       const centrati = !l.os && !p.os && !l.od && !p.od && Math.abs((l.x0 + l.x1) - (p.x0 + p.x1)) < .7 * l.fs && Math.abs(l.x0 - p.x0) > .22 * l.fs;
       const diversi = ![...l.ff].some(f => p.ff.has(f));
       let w1 = l.g.findIndex((g, i) => i && g.pre); w1 = w1 < 0 ? l.x1 - l.x0 : l.g[w1 - 1].x + l.g[w1 - 1].w - l.x0;
