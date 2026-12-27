@@ -1,4 +1,4 @@
-const REV = 1, $ = id => document.getElementById(id); $('rev').textContent = REV;
+const REV = 2, $ = id => document.getElementById(id); $('rev').textContent = REV;
 const leggi = (k, d) => { try { return JSON.parse(localStorage['erune.' + k]) ?? d; } catch { return d; } }, tieni = (k, v) => { try { localStorage['erune.' + k] = JSON.stringify(v); } catch { } };
 const video = document.createElement('video'); video.muted = true; video.playsInline = true;
 let fonte = null, flusso = null, orologio = 0, inPausa = false, originale = false, area = null, occupato = false, risultato = null, provaAttiva = false, forza = false, attesa = 0, avviso = false;
@@ -34,7 +34,7 @@ async function traduci(c, f) {
     const r = await Gemini.traduci(k.toDataURL('image/jpeg', .85).split(',')[1], storia.filter(x => x.t).slice(-3).map(x => x.t).join(' ')); if (chi !== fonte) return; await Copri.pronto();
     const R = { f, orig: c, img: Copri.componi(c, r.blocchi), b: r.blocchi, ms: Math.round(performance.now() - t0), modello: r.modello }; risultato = R; memoria.unshift(R); memoria.length = Math.min(memoria.length, 25); cambiato = 0; attesa = 0;
     stato('ok', r.blocchi.length ? `Tradotto in ${(R.ms / 1000).toFixed(1).replace('.', ',')} secondi` : 'Qui non c’è testo inglese da tradurre'); racconta(R); mostra();
-  } catch (e) { if (chi !== fonte) return; if (!e.testo) console.error(e); stato('errore', e.testo || 'La traduzione non è riuscita. Riprovo tra poco.'); attesa = Date.now() + (e.tipo === 'limite' ? 60000 : 8000); }
+  } catch (e) { if (chi !== fonte) return; if (!e.testo) console.error(e); stato('errore', e.testo || 'La traduzione non è riuscita. Riprovo tra poco.'); attesa = Date.now() + ({ limite: 60000, blocco: 45000 }[e.tipo] || 8000); }
   finally { occupato = false; }
 }
 function mostra(vivo) { const r = risultato, i = vivo || (r ? originale ? r.orig : r.img : null); if (!i) return; if (vista.width !== i.width || vista.height !== i.height) { vista.width = i.width; vista.height = i.height; } vx.drawImage(i, 0, 0); if (r) vista.setAttribute('aria-label', 'Schermata di Erune: ' + r.b.map(q => q.it).join('. ').slice(0, 600)); }
