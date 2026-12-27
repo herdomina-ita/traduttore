@@ -1,5 +1,5 @@
 {
-const REV = 19; // numero di revisione mostrato nell'app: aumenta a ogni aggiornamento
+const REV = 20; // numero di revisione mostrato nell'app: aumenta a ogni aggiornamento
 const $ = i => document.getElementById(i);
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 const SITO = window.SITO; // versione su GitHub: Gemini, OCR e file locali
@@ -123,9 +123,14 @@ let attendiUnione = null, unioneIntera = null, coda = Promise.resolve();
 const uno = f => { const r = coda.then(f); coda = r.catch(() => { }); return r; }; // una sola operazione alla volta sulle pagine
 // la traduzione di un testo: conta il testo, non gli spazi attorno alle icone
 const indici = new WeakMap(), stretto = t => t.replace(/\s+/g, '');
+const nudo = k => stretto(k.replace(/<\/?\d+>/g, '').replace(/^[•●▪■◆◦‣▶❖✦]\s*/, '')), senza = v => v.replace(/<\/?\d+>/g, '');
 const gia = (b, k) => {
   if (b.tm[k]) return b.tm[k]; const n = Object.keys(b.tm).length; let q = indici.get(b);
-  if (!q || q.n !== n) { q = { n, m: new Map(Object.entries(b.tm).map(([k, v]) => [stretto(k), v])) }; indici.set(b, q); } return q.m.get(stretto(k));
+  if (!q || q.n !== n) { q = { n, m: new Map(), s: new Map() }; for (const [k, v] of Object.entries(b.tm)) { q.m.set(stretto(k), v); if (v !== k) q.s.set(nudo(k), [k, v]); } indici.set(b, q); }
+  const v = q.m.get(stretto(k)); if (v) return v;
+  // stesso testo, riconosciuto meglio: con il suo pallino davanti o senza uno stile inutile in mezzo
+  const u = q.s.get(nudo(k)); if (!u) return; const pal = k.match(/^[•●▪■◆◦‣▶❖✦]\s*/)?.[0] || '', t = u[1].replace(/^[•●▪■◆◦‣▶❖✦]\s*/, ''), segni = x => (x.match(/<\/?\d+>/g) || []).join('');
+  if (/\{\d+\}/.test(k + u[0])) return; if (!segni(k)) return pal + senza(t); const spoglio = x => stretto(x.replace(/^[•●▪■◆◦‣▶❖✦]\s*/, '')); return spoglio(k) === spoglio(u[0]) ? pal + t : undefined;
 };
 const tm = p => { const t = p.serve ? gia(libro, p.src) || libro.tm[p.src0] : null; return t && t !== p.src && t !== p.src0 ? t : null; };
 
@@ -231,12 +236,12 @@ async function apri(buf, nome, pag = 1, riprendi = false) {
 }
 // Ricontrolla quali pagine sono davvero tradotte, guardando i testi e non il contatore
 async function riconta(d, b) {
-  if (serie || b.contato === 10 || !Object.keys(b.tm).length) return; let mancano = 0;
+  if (serie || b.contato === 11 || !Object.keys(b.tm).length) return; let mancano = 0;
   for (let k = 1; k <= d.numPages; k++) {
     if (pdf !== d || lavoro) return;
     await uno(async () => { if (pdf !== d) return; const pg = await d.getPage(k), an = await Motore.pagina(pg, .12, () => null); if (b.fatte[k] || completa(an, b)) { b.fatte[k] = 1; mancano += an.par.filter(p => p.serve && !gia(b, p.src)).length; } if (k !== n) pg.cleanup(); }).catch(() => { });
   }
-  b.contato = 10; if (mancano && !b.corso) b.corso = [1, d.numPages, false];
+  b.contato = 11; if (mancano && !b.corso) b.corso = [1, d.numPages, false];
   if (libro !== b) return; salva();
   if (mancano && !lavoro) { dico(`${mancano} testi vanno rifatti con l’impaginazione migliorata: lo faccio da solo, il resto resta com’è.`); $('riprendi').hidden = false; setTimeout(() => { if (pdf === d && libro === b && !lavoro && b.corso) traduci(...b.corso); }, 1500); }
 }

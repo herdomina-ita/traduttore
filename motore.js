@@ -14,6 +14,7 @@ const Motore = (() => {
     return r;
   }
 
+  const chi = f => f.chi || f.name; // identità del carattere, uguale per le copie dello stesso font
   function infoFont(page, name) {
     let f = fonts.get(name);
     if (f) return f;
@@ -22,8 +23,8 @@ const Motore = (() => {
     const n = (o.name || '') + '';
     const sans = /sans|arial|helv|gill|frutiger|myriad|futura|univers|calibri|verdana|tahoma|grotes|gothic|\bdin|lato|roboto|scala.?s/i.test(n) || (o.fallbackName === 'sans-serif' && !/serif|times|garamond|roman|mrs|book|caslon|crimson|minion|bembo|goudy|palat|jenson|sabon|baskerv|antiqua|centur|bodoni|cambria|georgia|didot|cardo|text/i.test(n));
     const cond = /cond|narrow|compress/i.test(n);
-    const bold = /bold|black|heavy|demi/i.test(n) || !!o.bold, ital = /ital|obli/i.test(n) || !!o.italic;
-    f = { o, name, g: new Map(), fm: (o.fontMatrix || [0.001])[0], t3: !!o.isType3Font, incorporato: !o.missingFile && !o.isType3Font && !!o.loadedName, bold, ital,
+    const bold = /bold|black|heavy|demi/i.test(n) || !!o.bold, ital = /italic|obli|(^|[^a-z])ital(?![a-z])/i.test(n) || /Ital(?![a-z])/.test(n) || !!o.italic, vero = n.replace(/^[A-Z]{6}\+/, ''); // «Capitalist» non è un corsivo
+    f = { o, name, noto: /sans|arial|helv|gill|frutiger|myriad|futura|univers|calibri|verdana|tahoma|grotes|\bdin|lato|roboto|serif|times|garamond|roman|book|caslon|crimson|minion|bembo|goudy|palat|jenson|sabon|baskerv|antiqua|centur|bodoni|cambria|georgia|didot|cardo/i.test(n), chi: vero && !/^(CIDFont|F\d+|TT\d+|T\d+_?\d*|C\d+_?\d*|Font\d*)$/i.test(vero) && !o.isType3Font ? vero + (bold ? 'b' : '') + (ital ? 'i' : '') : name, g: new Map(), fm: (o.fontMatrix || [0.001])[0], t3: !!o.isType3Font, incorporato: !o.missingFile && !o.isType3Font && !!o.loadedName, bold, ital,
       css: `${ital ? 'italic ' : ''}${bold ? 'bold ' : ''}`, anonimo: !n || /(^|\+)(CIDFont|F\d+|TT\d+|T\d+_?\d*|C\d+_?\d*|Font\d*)$/i.test(n),
       fam: `"${/cabin/i.test(n) ? FONT_WEB[3] : cond ? FONT_WEB[2] : sans ? FONT_WEB[1] : FONT_WEB[0]}", ${sans || cond ? 'sans-serif' : 'serif'}` };
     f.natCss = `${o.italic ? 'italic ' : ''}${o.black ? '900 ' : o.bold ? 'bold ' : ''}`;
@@ -93,18 +94,18 @@ const Motore = (() => {
           if (!s.f || !s.fs) break;
           const dir = s.fs < 0 ? -1 : 1, fs = Math.abs(s.fs), M = T(s.m, s.tm), hs = s.hs * dir;
           const sy = Math.abs(M[3]), E = fs * sy, kx = M[0] * hs;
-          const dritto = kx > 0 && M[3] * dir < 0 && Math.abs(M[1]) < .03 * Math.abs(M[0]);
+          const dritto = kx > 0 && M[3] * dir < 0 && Math.abs(M[1]) < .07 * Math.abs(M[0]);
           let x = 0;
           a[0].forEach((g, i) => {
             if (typeof g === 'number') { x -= g * fs / 1000; return; }
             const w = g.width * fs * s.f.fm, adv = w + ((g.isSpace ? s.ws : 0) + s.cs) * dir;
-            const u = (g.unicode || '').normalize('NFKC');
+            const u = /^[ºª]$/.test(g.unicode) ? g.unicode : (g.unicode || '').normalize('NFKC');
             const px = s.x + x * hs, py = s.y + s.rise;
             x += adv;
             if (!dritto) return;
             if ([...u].length === 1 && !g.accent && !s.f.g.has(u)) s.f.g.set(u, { ch: g.fontChar, w: g.width * s.f.fm, ok: !!g.isInFont });
-            out.push({ u: u || ' ', x: M[0] * px + M[2] * py + M[4], y: M[1] * px + M[3] * py + M[5], w: w * kx, adv: adv * kx, fs: E, f: s.f, c: s.c, k: kx / sy,
-              sk: Math.abs(M[2]) > .08 * sy ? -M[2] / M[3] : 0, ls: s.cs * dir * kx / E, inv: s.mode === 3 || s.mode === 7, a: a[0], i, n: out.length });
+            out.push({ u: u || ' ', x: M[0] * px + M[2] * py + M[4], y: M[1] * px + M[3] * py + M[5], w: w * kx, adv: adv * kx, fs: E, f: s.f, c: s.c, k: kx / sy, rot: Math.abs(M[1]) > .012 * M[0] ? M[1] / M[0] : 0,
+              sk: Math.abs(M[2]) > .08 * sy && Math.abs(M[2] / M[3] - M[1] / M[0]) > .05 && Math.abs(M[2] / M[3] + M[1] / M[0]) > .05 ? -M[2] / M[3] : 0, ls: s.cs * dir * kx / E, inv: s.mode === 3 || s.mode === 7, a: a[0], i, n: out.length });
           });
           s.x += x * hs;
         }
@@ -165,6 +166,7 @@ const Motore = (() => {
       const B = d ? Math.max(...col.map(mobile)) : Math.min(...col.map(mobile)), pieno = q => Math.abs(mobile(q) - B) < .4 * a.fs; if (pieno(a) || col.filter(pieno).length < .45 * col.length) continue;
       const corsa = [a]; for (const q of col.filter(q => q.y > a.y).sort((p, q) => p.y - q.y)) { if (q.y - corsa.at(-1).y > 1.7 * a.fs || pieno(q) || q[lato]) break; corsa.push(q); }
       const minuscole = corsa.slice(1).filter(q => /^\p{Ll}/u.test(testo(q))).length; if (corsa.length < 3 || minuscole < .6 * (corsa.length - 1) || corsa.some(q => PUNTO.test(testo(q)))) continue;
+      if (!d && T.some(q => PALLINO.test(q.g[0].u) && q.g[1]?.pre && q.y < a.y && a.y - q.y < 16 * a.fs && Math.abs(q.g[1].x - a.x0) < .5 * a.fs)) continue; // seguito di una voce col pallino, non una figura
       const m = d ? Math.min(...corsa.map(mobile)) : Math.max(...corsa.map(mobile)); if (Math.abs(m - B) < 2 * a.fs) continue;
       const sotto = () => T.find(q => q !== corsa.at(-1) && q.y > corsa.at(-1).y && q.y - corsa.at(-1).y < 1.7 * a.fs && Math.abs(q.fs / a.fs - 1) < .06 && q.x0 < a.x1 && q.x1 > a.x0);
       let u = sotto(); if (!d && u && u.x0 > B + 2 * a.fs && Math.abs(u.x0 - corsa.at(-1).x0) < 2.5 * a.fs) { corsa.push(u); u = sotto(); } // l'ultima riga, più corta
@@ -328,8 +330,8 @@ const Motore = (() => {
     const ico = icone(pezzi, gl.figure); pezzi.push(...ico);
     pezzi.sort((a, b) => a.x0 - b.x0);
     for (const q of pezzi) {
-      const cifre = z => /^[\d\s+]+$/.test(z.g.map(g => g.u).join('')), titolo = z => z.g[0].vett && !cifre(z);
-      const l = !q.guida && L.find(l => !l.guida && !(q.fs > 12 && (titolo(l) && cifre(q) || titolo(q) && cifre(l))) && Math.abs(l.y - q.y) < .2 * q.fs && q.x0 - l.x1 > -.3 * q.fs && q.x0 - l.x1 < (q.g[0].vett || l.g[0].vett ? .45 : .85) * q.fs && q.fs / l.fs < 2 && l.fs / q.fs < 2);
+      const pallino = z => z.g.length === 1 && /[•●▪■◆◦‣▶❖✦]/.test(z.g[0].u), cifre = z => /^[\d\s+]+$/.test(z.g.map(g => g.u).join('')), titolo = z => z.g[0].vett && !cifre(z);
+      const l = !q.guida && L.find(l => !l.guida && !(q.fs > 12 && (titolo(l) && cifre(q) || titolo(q) && cifre(l))) && Math.abs(l.y - q.y) < .2 * q.fs && q.x0 - l.x1 > -.3 * q.fs && q.x0 - l.x1 < (pallino(l) ? 3 : q.g[0].vett || l.g[0].vett ? .45 : .85) * q.fs && q.fs / l.fs < 2 && l.fs / q.fs < 2);
       if (l) { q.g[0].pre = q.x0 - l.x1 > .15 * q.fs || !!l.g.at(-1).ic?.f.some(z => z.tipo === 'img') && q.x0 - l.x1 > -.05 * q.fs && /[\p{L}\p{N}(]/u.test(q.g[0].u); l.g.push(...q.g); unione(l); if (q.g.length > l.g.length / 2) l.fs = q.fs; } else L.push(q);
     }
     for (let i = L.length; i--;) if (L[i].g.every(g => g.ic)) L.splice(i, 1);
@@ -406,20 +408,23 @@ const Motore = (() => {
   }
 
   const testo = l => l.g.map((g, i) => (i && g.pre ? ' ' : '') + g.u).join('');
+  const PALLINO = /^[•●▪■◆◦‣▶❖✦]/;
   const PUNTO = /^([•●▪■◆◦‣–—*►▶❖✦]|\(?\d{1,2}[.)]|[a-z][.)])\s?/;
 
   function blocchi(L) {
     L.sort((a, b) => a.y - b.y || a.x0 - b.x0);
     const testuali = L.filter(l => !l.guida);
     for (const l of testuali) {
-      l.t = testo(l); l.ff = new Set(l.g.filter(g => !g.ic).map(g => g.f.name + g.c));
+      l.t = testo(l); l.ff = new Set(l.g.filter(g => !g.ic).map(g => chi(g.f) + g.c));
       l.col = Math.max(...testuali.filter(q => Math.abs(q.y - l.y) < 14 * l.fs && (l.os ? Math.min(q.x1, l.x1) > Math.max(q.x0, l.x0) + .6 * (l.x1 - l.x0) && Math.abs(q.x1 - l.x1) < 6 * l.fs : Math.abs(q.x0 - l.x0) < 2.2 * l.fs) && Math.abs(q.fs / l.fs - 1) < .1).map(q => q.x1));
     }
+    // voci di un indice: testo, puntini e numero di pagina. Ogni voce resta sulla sua riga
+    for (const g of L) if (g.guida && g.g.length > 4) { const l = testuali.filter(l => Math.abs(l.y - g.y) < .3 * l.fs && g.x0 - l.x1 > -.6 * l.fs && g.x0 - l.x1 < 4 * l.fs && /\p{L}/u.test(l.t)).sort((a, b) => b.x1 - a.x1)[0]; if (l) l.punti = g; }
     const P = [];
     for (const l of testuali) {
       let best = null, bo = 0;
       for (const b of P) {
-        if (b.chiuso) continue;
+        if (b.chiuso || b.l.at(-1).punti) continue;
         const p = b.l.at(-1), gap = l.y - p.y, ov = Math.min(l.x1, b.x1) - Math.max(l.x0, b.x0);
         if (gap < .5 * l.fs || gap > 2.4 * l.fs || Math.abs(l.fs / b.fs - 1) > .13 || ov < .45 * Math.min(l.x1 - l.x0, b.x1 - b.x0)) continue;
         if (l.x0 < b.x0 - 3 * l.fs && !p.os && Math.abs((l.x0 + l.x1) - (p.x0 + p.x1)) > l.fs) continue;
@@ -431,16 +436,19 @@ const Motore = (() => {
       if (best && l.g[0].ic && (/^\ue000\s*:/.test(l.t.replace(/(\ue000\s*)+/, '\ue000')) || best.l.length === 1 && best.l[0].g[0].ic) && (Math.abs((l.x0 + l.x1) - (best.l.at(-1).x0 + best.l.at(-1).x1)) < 1.5 * l.fs || Math.abs(l.x0 - best.l.at(-1).x0) < .35 * l.fs)) { nuovo({ p: [] }); best.chiuso = 1; continue; } // elenco di casi: ogni icona apre la sua riga
       if (!best) { nuovo({ p: [] }); continue; }
       const p = best.l.at(-1), gap = l.y - p.y, puntato = PUNTO.test(best.l[0].t);
+      const v0 = best.l[0], segue = PALLINO.test(v0.t) && v0.g[1]?.pre && !PALLINO.test(l.t) && Math.abs(l.x0 - v0.g[1].x) < .4 * l.fs && !/[.!?]$/.test(p.t) && gap < 1.4 * l.fs;
+      if (segue) { best.l.push(l); best.lead = best.lead ? Math.max(best.lead, gap) : gap; best.x1 = Math.max(best.x1, l.x1); continue; }
       const centrati = !l.os && !p.os && !l.od && !p.od && Math.abs((l.x0 + l.x1) - (p.x0 + p.x1)) < .7 * l.fs && Math.abs(l.x0 - p.x0) > .22 * l.fs;
       const diversi = ![...l.ff].some(f => p.ff.has(f));
       let w1 = l.g.findIndex((g, i) => i && g.pre); w1 = w1 < 0 ? l.x1 - l.x0 : l.g[w1 - 1].x + l.g[w1 - 1].w - l.x0;
-      const ug = p.g.at(-1), pg = l.g[0], voce = diversi || ug.f !== pg.f && !pg.ic && !ug.ic && /^\p{Lu}/u.test(l.t); // dopo un titolo o davanti a una nuova voce in grassetto vale la larghezza piena
-      const titolo = diversi && !l.g.some(g => !g.ic && g.f.name === p.g[0].f.name) && Math.abs(l.fs / best.fs - 1) > .04;
+      const ug = p.g.at(-1), pg = l.g[0], voce = diversi || chi(ug.f) !== chi(pg.f) && !pg.ic && !ug.ic && /^\p{Lu}/u.test(l.t); // dopo un titolo o davanti a una nuova voce in grassetto vale la larghezza piena
+      const titolo = diversi && !l.g.some(g => !g.ic && chi(g.f) === chi(p.g[0].f)) && Math.abs(l.fs / best.fs - 1) > .04;
       const lim = p.od && !voce ? Math.max(p.x1 > p.od[0] - 2.5 * l.fs ? p.x1 : p.od[0], -1e9) : Math.max(p.col, best.x1, titolo && !p.od ? l.x1 : -1e9, titolo && p.od && p.x1 < p.od[0] - 3 * l.fs ? Math.min(l.x1, p.od[0]) : -1e9);
       const forzato = p.x1 + .25 * l.fs + w1 < lim - (p.od && !voce ? 1.5 : .6) * l.fs;
       const rientro = !l.os && !p.os && l.x0 - p.x0 > .7 * l.fs && !p.rientroCap && !(puntato && best.l.length === 1);
       const spazio = best.lead ? gap > best.lead * 1.13 : gap > 1.62 * l.fs;
       if (centrati && best.l.length === 1 && p.g.at(-1).ic && gap > 1.4 * l.fs && /^\p{Lu}/u.test(l.t)) { best.chiuso = 1; nuovo({ p: [] }); continue; }
+      if (/[.!?)]$/.test(p.t) && !pg.ic && !ug.ic && chi(ug.f) !== chi(pg.f) && pg.f.bold && !ug.f.bold && /^\p{Lu}[^.:]{1,40}:/u.test(l.t) && !centrati) { best.chiuso = 1; nuovo(best.frame); P.at(-1).gap = gap; continue; } // «Armi:», «Regole speciali:»: ogni voce in grassetto apre la sua riga
       if (diversi && (spazio || forzato || centrati || best.l.length === 1)) { best.chiuso = 1; nuovo({ p: [] }); continue; }
       if (spazio || PUNTO.test(l.t) && (forzato || puntato || /[.:;]$/.test(p.t)) || (!centrati && (forzato || rientro))) {
         best.chiuso = 1; nuovo(spazio && best.l.length === 1 && gap > 1.5 * l.fs && !puntato ? { p: [] } : best.frame); P.at(-1).gap = gap; continue;
@@ -466,7 +474,7 @@ const Motore = (() => {
       f.x0 = Math.min(...f.p.map(p => p.x0)); f.x1 = Math.max(...f.p.map(p => p.x1)); f.fs = f.p[0].fs;
       const ls = f.p.flatMap(p => p.l), ult = ls.at(-1), singola = f.p.every(p => p.l.length === 1);
       f.lead = mediana(f.p.filter(p => p.lead).map(p => p.lead)) || 1.2 * f.fs;
-      f.y0 = ls[0].y; f.y1 = ult.y;
+      f.y0 = ls[0].y; f.y1 = ult.y; f.punti = ult.punti; { const v = ls.flatMap(l => l.g).map(g => g.rot || 0); f.rot = v.length ? mediana(v) : 0; }
       const altri = L.filter(l => !ls.includes(l));
       // allineamento
       const n = ls.length, mezzo = l => (l.x0 + l.x1) / 2;
@@ -493,6 +501,7 @@ const Motore = (() => {
         if (f.gira) { pieni = lib.length > 1 ? lib : []; if (!pieni.length) { const v = L.filter(l => !l.guida && !ls.includes(l) && !l.od && Math.abs(l.fs / f.fs - 1) < .05 && Math.abs(l.x0 - f.x0) < f.fs && Math.abs(l.y - f.y0) < 40 * f.fs).map(l => l.x1); if (v.length > 4) { const m = Math.max(...v); if (v.filter(x => m - x < .35 * f.fs).length > .6 * v.length) f.al = 'justify'; } } }
         if (pieni.length > (f.gira ? 1 : 2) && pieni.filter(l => bordo - l.x1 < .35 * f.fs).length > .8 * pieni.length) f.al = 'justify'; }
       if (f.al === 'center' && singola && ls[0].g[0].ic && altri.some(q => q.g[0]?.ic && Math.abs(q.x0 - f.x0) < .35 * f.fs && Math.abs(q.y - f.y0) < 5 * f.fs)) f.al = 'left'; // elenco con le icone in colonna
+      if (f.punti || f.al !== 'justify' && PALLINO.test(ls[0].t)) f.al = 'left';
       // spazio disponibile
       const alto = f.y0 - .8 * f.fs, basso = f.y1 + .25 * f.fs, banda = altri.filter(l => l.y > alto && l.y - .7 * l.fs < basso);
       const dx = Math.min(...banda.filter(l => l.x0 >= f.x1 - 1).map(l => l.x0), 1e9) - .7 * f.fs, sx = Math.max(...banda.filter(l => l.x1 <= f.x0 + 1).map(l => l.x1), -1e9) + .7 * f.fs;
@@ -505,6 +514,7 @@ const Motore = (() => {
       else if (f.al === 'center') { const h = Math.min(.06 * w, .3 * f.fs, dx - X1, X0 - sx); if (h > 0) { X0 -= h; X1 += h; } }
       if (f.gira) { X0 = Math.min(X0, ...ls.filter(l => !l.os).map(l => l.x0)); if (f.al === 'justify') X1 = Math.max(X1, Math.min(dx, Math.max(...ls.map(l => l.col)))); }
       if (singola && f.al === 'left' && sotto && Math.abs(sotto.x0 - f.x0) < 1.5 * f.fs && sotto.col > f.x1) X1 = f.tetto = Math.max(f.x1, Math.min(X1, sotto.col + .3 * f.fs)); // un titolo non esce dalla colonna o dal riquadro del suo testo
+      if (f.punti) { X0 = f.x0; X1 = f.tetto = Math.max(f.x1, f.punti.x1 - 3 * f.fs); }
       f.X0 = X0; f.X1 = X1; f.righeO = f.gira || O.length ? ls : null; f.O = O; f.singola = singola; f.dx = dx; f.sx = sx;
       const ost = Math.min(...altri.filter(l => l.y > f.y1 + .3 * f.fs && l.x0 < X1 && l.x1 > X0).map(l => l.y - 1.35 * l.fs), vp.height - 14) - .25 * f.fs;
       f.fondo = Math.max(f.y1, Math.min(ost, f.y1 + .4 * f.lead));
@@ -512,7 +522,7 @@ const Motore = (() => {
         p.n = par.length; p.frame = f; par.push(p);
         const p0 = p.l[0], resto = p.l.slice(1), base = resto.some(l => !l.os) ? Math.min(...resto.filter(l => !l.os).map(l => l.x0)) : p0.os ? f.x0 : p0.x0;
         p.rientro = (f.al === 'left' || f.al === 'justify') && !p0.os ? p0.x0 - f.x0 : 0;
-        p.sporge = f.al === 'left' || f.al === 'justify' ? (resto.length ? base - f.x0 : PUNTO.test(p0.t) ? (f.p.find(q => q.sporge > q.rientro)?.sporge ?? p.rientro) : Math.min(p.rientro, 0)) : 0;
+        p.sporge = f.al === 'left' || f.al === 'justify' ? (resto.length ? base - f.x0 : PALLINO.test(p0.t) && p0.g[1]?.pre ? p0.g[1].x - f.x0 : PUNTO.test(p0.t) ? (f.p.find(q => q.sporge > q.rientro)?.sporge ?? p.rientro) : Math.min(p.rientro, 0)) : 0;
         marca(p);
       }
     }
@@ -524,7 +534,7 @@ const Motore = (() => {
     p.l.forEach((l, li) => {
       l.g.forEach((g, i) => {
         if (g.ic) { p.icone.push(g.ic); seq.push({ u: `{${p.icone.length}}`, ic: 1, pre: i ? g.pre : li > 0 }); return; }
-        const k = g.f.name + '|' + g.c + '|' + (g.sk ? 1 : 0);
+        const k = chi(g.f) + '|' + g.c + '|' + (g.sk ? 1 : 0);
         let s = st.get(k); if (!s) st.set(k, s = { f: g.f, c: g.c, sk: g.sk, n: 0, z: 0, ls: 0, k: 0, nb: 0 });
         const o = g.orig || g; if (o.bordo) { s.nb++; s.bordo = o.bordo; }
         s.n++; s.z += g.fs; s.ls += g.ls; s.k += g.k;
@@ -565,7 +575,14 @@ const Motore = (() => {
     const b = h('acemnorsuvwxz'), a = h('bdfhklBDEFHIKLMNPRT');
     return f.cap = b.length > 2 && a.length > 1 && mediana(b) > .93 * mediana(a);
   }
+  // lo stesso carattere può essere incorporato più volte nel PDF, ogni volta con lettere diverse: valgono tutte
   function nativo(f, ch) {
+    const n = proprio(f, ch); if (n || !f.chi) return n;
+    if (f.gn !== fonts.size) { f.gn = fonts.size; f.gem = [...fonts.values()].filter(q => q !== f && q.chi === f.chi && q.incorporato); }
+    for (const q of f.gem) { const m = q.g.get(ch)?.ok && proprio(q, ch); if (m) return { ...m, F: q }; }
+    return null;
+  }
+  function proprio(f, ch) {
     const g = f.g.get(ch); if (g?.ok) return { ch: g.ch, w: largo(g) };
     if (f.cap) { const q = f.g.get(ch.toLowerCase()); if (q?.ok) return { ch: q.ch, w: q.w }; const b = COMPOSTI[ch] && f.g.get(ch.normalize('NFD')[0].toLowerCase()); if (b?.ok) return { ch: b.ch, w: b.w, acc: /[ÉÓ]/.test(ch) ? 1 : -1 }; }
     if (SIMILI[ch] && f.g.get(SIMILI[ch])?.ok) { const q = f.g.get(SIMILI[ch]); return { ch: q.ch, w: q.w }; }
@@ -591,8 +608,23 @@ const Motore = (() => {
     for (const [u, g] of f.g) if (/[a-zA-Z]/.test(u)) { a += g.w * 100; b += mctx.measureText(u).width; }
     f.nris = f.g.size; return f.ris = { k: b ? Math.min(1.15, Math.max(.78, a / b)) : 1, m: new Map() };
   }
+  // carattere da titoli, tutto maiuscole, a cui manca una lettera: si imita con un carattere pesante della stessa altezza
+  function manca(f, ch) {
+    if (!/\p{L}/u.test(ch) || f.noto || !capitali(f) && ![...f.g.keys()].every(c => !/\p{Ll}/u.test(c))) return null; const M = [...'HENIRTDABCOS'].filter(c => proprio(f, c)); if (M.length < 4) return null;
+    const alt = c => { const m = mctx.measureText(c); return m.actualBoundingBoxAscent / 100; }; mctx.font = `${f.natCss}100px "${f.o.loadedName}"`; const h = mediana(M.map(c => alt(proprio(f, c).ch))), u = ch.toUpperCase(); if (!(h > .2)) return null;
+    if (!f.peso) { // il sostituto ha lo stesso spessore: si confronta quanto inchiostro c'è nelle stesse lettere
+      const nero = (css, c, k) => { tx2.setTransform(1, 0, 0, 1, 0, 0); tx2.clearRect(0, 0, 200, 200); tx2.setTransform(k, 0, 0, 1, 20, 150); tx2.font = css; tx2.fillStyle = '#000'; tx2.fillText(c, 0, 0); const d = tx2.getImageData(0, 0, 200, 200).data; let t = 0; for (let i = 3; i < d.length; i += 4) t += d[i]; tx2.setTransform(1, 0, 0, 1, 0, 0); return t; };
+      const Q = M.slice(0, 6), v = Q.map(c => nero(`${f.natCss}100px "${f.o.loadedName}"`, proprio(f, c).ch, 1)); let meglio = 1e18;
+      for (const st of ['', 'bold ']) {
+        mctx.font = `${st}100px "Barlow Condensed", sans-serif`; const forte = h / alt('H'), w = c => mctx.measureText(c).width / 100 * forte, kk = Math.min(1.8, Math.max(.6, M.reduce((t, c) => t + proprio(f, c).w, 0) / M.reduce((t, c) => t + w(c), 0)));
+        const n = Q.map(c => nero(`${st}${100 * forte}px "Barlow Condensed", sans-serif`, c, kk)), a = v.reduce((x, y) => x + y, 0), b = n.reduce((x, y) => x + y, 0), e = Math.abs(Math.log(a / b)); if (e < meglio) { meglio = e; f.peso = { st, forte, kk, tratto: st && a > 1.12 * b ? .035 : 0 }; }
+      }
+    }
+    const { st, forte, kk, tratto } = f.peso; mctx.font = `${st}100px "Barlow Condensed", sans-serif`; const m = c => mctx.measureText(c).width / 100 * forte;
+    return { ch: u, w: m(u) * kk, forte, kk, st, tratto };
+  }
   function metrica(f, ch, usaNativo) {
-    if (usaNativo) { const n = nativo(f, ch); if (n) return n; }
+    if (usaNativo) { const n = nativo(f, ch) || manca(f, ch); if (n) return n; }
     const r = riserva(f); let w = r.m.get(ch);
     if (w === undefined) { mctx.font = `${f.css}100px ${f.fam}`; r.m.set(ch, w = mctx.measureText(ch).width / 100 * r.k); }
     return { ch, w, r: r.k };
@@ -704,28 +736,39 @@ const Motore = (() => {
     else if (f.gira) return; else if (f.singola) f.X1 = Math.max(f.x1, Math.min(r, f.dx, f.tetto ?? 1e9, Math.max(f.X1, f.x0 + 1.8 * w))); else f.X1 = Math.max(f.x1, Math.min(f.X1, r));
   }
   function disegna(ctx, an, tm, S) {
-    const ok = fontNativi(an.par, tm), aree = []; const misurati = an.cornici.filter(f => f.p.some(p => tm(p) != null)); misurati.forEach(f => { if (f.al !== 'justify') allarga(ctx, f, S); });
+    const ok = fontNativi(an.par, tm), aree = []; const misurati = an.cornici.filter(f => f.p.some(p => tm(p) != null)); misurati.forEach(f => { if (f.al !== 'justify' && !f.punti) allarga(ctx, f, S); });
     for (const f of an.cornici) {
       const sopra = []; // con il bordo, prima tutti i contorni e poi le lettere: così un bordo non copre la lettera accanto
       const P = f.p.filter(p => tm(p) != null || f.p.some(q => tm(q) != null)).map(p => ({ p, W: null }));
       if (!P.length) continue;
       for (const q of P) { const t = tm(q.p) ?? q.p.src; for (const st of q.p.stili) if (!ok.has(st.f)) ok.set(st.f, st.f.incorporato); 
-        let okp = ok; if (f.singola) for (const st of q.p.stili) if (!ok.get(st.f) && st.f.incorporato) { const c = segmenti(q.p, t).filter(g => g.s === st).map(g => g.t).join('').replace(/[^\p{L}\p{N}]/gu, ''); if (c && [...c].every(x => nativo(st.f, x))) (okp = new Map(okp)).set(st.f, true); }
+        let okp = ok; if (f.singola) for (const st of q.p.stili) if (!ok.get(st.f) && st.f.incorporato) { const c = segmenti(q.p, t).filter(g => g.s === st).map(g => g.t).join('').replace(/[^\p{L}\p{N}]/gu, ''); if (c && (n => n <= .4 * c.length && c.length > 3 || !n)([...c].filter(x => !nativo(st.f, x)).length)) (okp = new Map(okp)).set(st.f, true); }
         q.W = parole(q.p, t, okp); }
       let s = 1, c;
       for (; ; s -= .02) { c = componi(f, P, s); if (s <= .5 || (c.y <= f.fondo + .5 && c.max <= .5 && !(f.singola && s > .6 && c.R.length > P.length))) break; }
       f.scala = s;
+      if (f.punti) { // l'ultima riga sta davanti ai puntini, che ripartono da dove finisce il testo
+        const u = c.R.at(-1), d = f.y1 - u.y; for (const q of c.R) q.y += d;
+        const G = f.punti.g, a = G[0], z = G.at(-1), N = nativo(a.f, a.u), passo = G.length > 1 ? (z.x - a.x) / (G.length - 1) : a.w, da = u.x + u.u + .2 * f.fs, F = N?.F || a.f;
+        if (G.tolti) { ctx.font = N ? `${F.natCss}${a.fs}px "${F.o.loadedName}", ${F.fam}` : `${F.css}${a.fs}px ${F.fam}`; ctx.fillStyle = a.c || '#1b1b1b'; for (let i = G.length + 999; i--;) { const x = z.x - passo * (G.length + 998 - i); if (x < da || passo < .3) break; ctx.setTransform(S * (a.k || 1), 0, 0, S, S * x, S * z.y); ctx.fillText(N ? N.ch : a.u, 0, 0); } }
+      }
       for (const r of c.R) {
-        const spazi = r.riga.length - 1, resto = r.larg - r.u;
+        const pal = r.riga.length > 1 && PALLINO.test(r.riga[0].t) && r.riga[0].t.length === 1 ? 1 : 0, spazi = r.riga.length - 1 - pal, resto = r.larg - r.u;
         let x = r.x + (f.al === 'center' ? resto / 2 : f.al === 'right' ? resto : 0);
         const extra = f.al === 'justify' && !r.fine && spazi && resto / spazi < .9 * r.fs ? resto / spazi : 0;
         r.riga.forEach((w, i) => {
-          if (i) x += w.sp * r.fs + extra;
+          if (i) x += w.sp * r.fs + (i <= pal ? 0 : extra);
           const xw = x;
           for (const g of w.c) {
             if (g.ic) { if (g.ic.img) { const b = g.ic.b, q = r.fs * g.e / (b[2] - b[0]), o = g.ic.bordo; ctx.setTransform(S, 0, 0, S, 0, 0); ctx.drawImage(g.ic.img, x - o * q, r.y + (b[1] - g.ic.ly - o) * q, g.ic.img.width / g.ic.sc * q, g.ic.img.height / g.ic.sc * q); } x += g.e * r.fs; continue; }
-            const z = r.fs * g.z, k = (g.m.r || 1) * (g.s.k || 1), F = g.s.f;
-            ctx.setTransform(S * k, 0, S * (g.m.r ? 0 : g.s.sk), S, S * x, S * r.y);
+            const z = r.fs * g.z, k = (g.m.r || 1) * (g.s.k || 1), F = g.m.F || g.s.f;
+            const Y = r.y + (x - f.x0) * f.rot;
+            if (g.m.forte) { // lettera che nel carattere del titolo non c'è
+              ctx.fillStyle = g.s.col || g.s.c || '#1b1b1b'; const q = g.m;
+              ctx.font = `${q.st}${z * q.forte}px "Barlow Condensed", sans-serif`; ctx.setTransform(S * q.kk, 0, 0, S, S * x, S * Y); ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = q.tratto * z; ctx.lineJoin = 'miter'; ctx.fillText(q.ch, 0, 0); if (q.tratto) ctx.strokeText(q.ch, 0, 0);
+              x += g.e * r.fs; continue;
+            }
+            ctx.setTransform(S * k, S * k * f.rot, S * (g.m.r ? 0 : g.s.sk), S, S * x, S * Y);
             ctx.font = g.m.r ? `${F.css}${z}px ${F.fam}` : `${F.natCss}${z}px "${F.o.loadedName}", ${F.fam}`;
             ctx.fillStyle = g.s.col || g.s.c || '#1b1b1b';
             if (g.s.bordo) { ctx.strokeStyle = g.s.bordo.c; ctx.lineWidth = g.s.bordo.w; ctx.lineJoin = 'round'; ctx.strokeText(g.m.ch, 0, 0); sopra.push([ctx.getTransform(), ctx.font, ctx.fillStyle, g.m.ch]); }
@@ -783,6 +826,7 @@ const Motore = (() => {
     const via = g => { cambi.push([g.a, g.i, g.a[g.i]]); g.a[g.i] = { ...g.a[g.i], fontChar: '', isInFont: false, accent: null }; };
     for (const f of an.cornici) if (f.p.some(p => tm(p) != null)) for (const p of f.p) for (const l of p.l) {
       if (l.g.some(g => g.inv)) coperti.push([l, p]);
+      if (l.punti && !l.punti.g[0].inv) { l.punti.g.forEach(via); l.punti.g.tolti = 1; }
       for (const g of l.g) { const o = g.orig || g; via(o); (o.dup || []).forEach(via); for (const q of [o, ...o.dup || []]) for (const c of q.cont || []) { togli(c.k, 'via'); sfondi.push(c.b); } }
     }
     // icone citate nella traduzione: si ritagliano dal fondo e si ridisegnano accanto alle loro parole
